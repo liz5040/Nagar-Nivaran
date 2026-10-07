@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { ReportSchema } from '../types/report';
-import { enqueueReport, syncQueuedReports } from '../lib/offlineQueue';
+import { enqueueReport, syncQueuedReports, recoverStuckSyncs } from '../lib/offlineQueue';
 import './ReportIssueScreen.css';
 
 const ISSUE_CATEGORIES = [
@@ -12,15 +12,20 @@ const ISSUE_CATEGORIES = [
   'Illegal waste burning',
 ];
 
-// Swap this out for the real backend endpoint once it exists.
-async function submitReportToServer(report: ReportSchema): Promise<void> {
-  const res = await fetch('/api/reports', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(report),
-  });
-  if (!res.ok) throw new Error(`Submit failed: ${res.status}`);
-}
+// Temporary mock submit — replace the body with a real POST to the
+// backend once it exists. Used for both the direct-submit path and
+// the offline-queue sync path, so there's only one place to swap it.
+const submitReport = async (report: ReportSchema): Promise<void> => {
+  console.log('submitting report', report.id);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  // TODO: replace with a real fetch, e.g.
+  // const res = await fetch('/api/reports', {
+  //   method: 'POST',
+  //   headers: { 'Content-Type': 'application/json' },
+  //   body: JSON.stringify(report),
+  // });
+  // if (!res.ok) throw new Error(`Submit failed: ${res.status}`);
+};
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -58,11 +63,22 @@ export default function ReportIssueScreen() {
     );
   }, []);
 
-  // Track connectivity and flush the offline queue when back online
+  // On mount: reset any reports stuck mid-sync from a previous session,
+  // then try a sync immediately, and again whenever connectivity returns.
   useEffect(() => {
+    recoverStuckSyncs();
+
+    const run = () => {
+      if (navigator.onLine) {
+        console.log('sync triggered');
+        syncQueuedReports(submitReport);
+      }
+    };
+    run(); // try once on page load
+
     const handleOnline = () => {
       setIsOnline(true);
-      syncQueuedReports(submitReportToServer);
+      run();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
@@ -107,7 +123,7 @@ export default function ReportIssueScreen() {
 
     if (isOnline) {
       try {
-        await submitReportToServer(report);
+        await submitReport(report);
       } catch {
         // live submit failed — fall back to the offline queue rather than losing the report
         enqueueReport(report);
