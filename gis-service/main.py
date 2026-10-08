@@ -1,8 +1,25 @@
+"""
+gis-service/main.py
+
+Endpoints
+---------
+POST /locate        → resolve local body (+ ward) from lat/lon
+GET  /locate        → same, via query params (convenience for browser)
+POST /snap-road     → find nearest road segment + responsible agency
+POST /context       → return spatial context for priority scoring
+POST /match         → duplicate/proximity report check
+GET  /hotspots      → spatial cluster GeoJSON for authority dashboard
+POST /test/add-report   → temp helper for /match testing (backend will own real saves)
+"""
+
+import os
+import json
 from datetime import datetime
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 
@@ -19,10 +36,70 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ─────────────────────────────────────────────────────────────────────────────
+# SQL templates
+# ─────────────────────────────────────────────────────────────────────────────
+
 LOCATE_SQL = text("""
-    SELECT name, name_ml, body_type, lsgi_code, district
+    SELECT name, name_ml, body_type, lsgi_code, district, id
     FROM local_bodies
     WHERE ST_Contains(geometry, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
+    LIMIT 1;
+""")
+
+# Ward lookup: find the ward polygon that contains the point, filtered by
+# the local_body_id already found (avoids cross-LSG confusion on boundaries).
+WARD_SQL = text("""
+    SELECT ward_number, ward_name, ward_name_ml
+    FROM wards
+    WHERE ST_Contains(
+            geometry::geometry,
+            ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)
+          )
+      AND (:lb_id IS NULL OR local_body_id = :lb_id)
+    LIMIT 1;
+""")
+
+SNAP_ROAD_SQL = text("""
+    SELECT id,
+           name,
+           highway_type,
+           agency_owner,
+           ref,
+           ST_Distance(
+               geometry::geography,
+               ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+           ) AS distance_m,
+           ST_Y(ST_ClosestPoint(geometry, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))) AS snap_lat,
+           ST_X(ST_ClosestPoint(geometry, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))) AS snap_lon
+    FROM road_segments
+    WHERE ST_DWithin(
+            geometry::geography,
+            ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
+            :radius_m
+          )
+    ORDER BY distance_m ASC
+    LIMIT 1;
+""")
+
+# Nearest POI (schools, hospitals, bus stands) within 500 m
+# Uses OSM amenity data if available in the DB; falls back gracefully.
+CONTEXT_POI_SQL = text("""
+    SELECT
+        name,
+        amenity,
+        ST_Distance(
+            geometry::geography,
+            ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+        ) AS distance_m
+    FROM pois
+    WHERE amenity IN ('hospital', 'clinic', 'school', 'bus_station', 'bus_stop')
+      AND ST_DWithin(
+            geometry::geography,
+            ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
+            500
+          )
+    ORDER BY distance_m ASC
     LIMIT 1;
 """)
 
@@ -55,8 +132,51 @@ ADD_REPORT_SQL = text("""
     RETURNING id;
 """)
 
+# DBSCAN clustering — groups nearby reports into spatial clusters
+HOTSPOT_SQL = text("""
+    SELECT
+        cluster_id,
+        issue_type,
+        COUNT(*) AS report_count,
+        ST_AsGeoJSON(ST_Centroid(ST_Collect(location::geometry)))::json AS centroid,
+        MIN(created_at) AS earliest,
+        MAX(created_at) AS latest
+    FROM (
+        SELECT
+            id,
+            issue_type,
+            created_at,
+            location,
+            ST_ClusterDBSCAN(
+                location::geometry,
+                eps     := :eps_deg,
+                minpoints := :min_points
+            ) OVER () AS cluster_id
+        FROM reports
+        WHERE created_at >= NOW() - (:days * INTERVAL '1 day')
+    ) sub
+    WHERE cluster_id IS NOT NULL
+    GROUP BY cluster_id, issue_type
+    ORDER BY report_count DESC;
+""")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Pydantic models
+# ─────────────────────────────────────────────────────────────────────────────
 
 class LocateRequest(BaseModel):
+    lat: float
+    lon: float
+
+
+class SnapRoadRequest(BaseModel):
+    lat: float
+    lon: float
+    radius_m: float = 50      # search radius in metres; increase if no road found
+
+
+class ContextRequest(BaseModel):
     lat: float
     lon: float
 
@@ -75,11 +195,13 @@ class ReportIn(BaseModel):
     lon: float
 
 
-import os
-import json
+# ─────────────────────────────────────────────────────────────────────────────
+# GeoJSON fallback (used when DB is offline)
+# ─────────────────────────────────────────────────────────────────────────────
 
 GEOJSON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "kerala_lsg_data.geojson")
 _cached_features = None
+
 
 def get_geojson_features():
     global _cached_features
@@ -97,70 +219,13 @@ def get_geojson_features():
             _cached_features = []
     return _cached_features or []
 
-def find_local_body(lat, lon):
-    # Try PostgreSQL first
-    try:
-        with engine.connect() as conn:
-            row = conn.execute(LOCATE_SQL, {"lat": lat, "lon": lon}).fetchone()
-        if row is not None:
-            return {
-                "lat": lat,
-                "lon": lon,
-                "local_body": row[0],
-                "local_body_ml": row[1],
-                "body_type": row[2],
-                "lsgi_code": row[3],
-                "district": row[4],
-                "ward": None,
-            }
-    except Exception:
-        # DB offline: fall back to local GeoJSON
-        pass
 
-    # Fallback to in-memory GeoJSON point-in-polygon
-    try:
-        from shapely.geometry import Point
-        pt = Point(lon, lat)
-        for poly, props in get_geojson_features():
-            if poly.contains(pt):
-                return {
-                    "lat": lat,
-                    "lon": lon,
-                    "local_body": props.get("name") or props.get("LGD_LSGName") or "Local Body",
-                    "local_body_ml": props.get("name_ml"),
-                    "body_type": props.get("local_auth") or props.get("LSG_Type"),
-                    "lsgi_code": props.get("LSGI_Code"),
-                    "district": props.get("District") or props.get("District_N"),
-                    "ward": None,
-                }
-    except Exception as e:
-        print("GeoJSON lookup error:", e)
-
-    raise HTTPException(status_code=404, detail="Location not found in any known local body")
-
-
-@app.post("/locate")
-def locate(req: LocateRequest):
-    return find_local_body(req.lat, req.lon)
-
-
-@app.get("/locate")
-def locate_get(lat: float, lon: float):
-    return find_local_body(lat, lon)
-
-
-def haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    import math
-    R = 6371000.0
-    phi1 = math.radians(lat1)
-    phi2 = math.radians(lat2)
-    delta_phi = math.radians(lat2 - lat1)
-    delta_lambda = math.radians(lon2 - lon1)
-    a = (math.sin(delta_phi / 2.0) ** 2) + math.cos(phi1) * math.cos(phi2) * (math.sin(delta_lambda / 2.0) ** 2)
-    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
-    return round(R * c, 1)
+# ─────────────────────────────────────────────────────────────────────────────
+# File-based report storage (offline fallback for /match)
+# ─────────────────────────────────────────────────────────────────────────────
 
 REPORTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "stored_reports.json")
+
 
 def load_stored_reports():
     if os.path.exists(REPORTS_FILE):
@@ -191,6 +256,7 @@ def load_stored_reports():
     save_stored_reports(default_seeds)
     return default_seeds
 
+
 def save_stored_reports(reports_list):
     try:
         os.makedirs(os.path.dirname(REPORTS_FILE), exist_ok=True)
@@ -198,6 +264,248 @@ def save_stored_reports(reports_list):
             json.dump(reports_list, f, indent=2)
     except Exception as e:
         print("Error saving stored reports:", e)
+
+
+def haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    import math
+    R = 6371000.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    delta_phi = math.radians(lat2 - lat1)
+    delta_lambda = math.radians(lon2 - lon1)
+    a = (math.sin(delta_phi / 2.0) ** 2) + math.cos(phi1) * math.cos(phi2) * (math.sin(delta_lambda / 2.0) ** 2)
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+    return round(R * c, 1)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Helpers
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _table_exists(conn, table_name: str) -> bool:
+    row = conn.execute(
+        text("SELECT to_regclass(:t)"), {"t": table_name}
+    ).scalar()
+    return row is not None
+
+
+def find_local_body(lat: float, lon: float):
+    """Resolve local body from coordinates. Falls back to GeoJSON if DB is offline."""
+    # Try PostgreSQL first
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(LOCATE_SQL, {"lat": lat, "lon": lon}).fetchone()
+        if row is not None:
+            return {
+                "name": row[0],
+                "name_ml": row[1],
+                "body_type": row[2],
+                "lsgi_code": row[3],
+                "district": row[4],
+                "id": row[5],
+            }
+    except Exception:
+        # DB offline: fall back to local GeoJSON
+        pass
+
+    # Fallback to in-memory GeoJSON point-in-polygon
+    try:
+        from shapely.geometry import Point
+        pt = Point(lon, lat)
+        for poly, props in get_geojson_features():
+            if poly.contains(pt):
+                return {
+                    "name": props.get("name") or props.get("LGD_LSGName") or "Local Body",
+                    "name_ml": props.get("name_ml"),
+                    "body_type": props.get("local_auth") or props.get("LSG_Type"),
+                    "lsgi_code": props.get("LSGI_Code"),
+                    "district": props.get("District") or props.get("District_N"),
+                    "id": None,
+                }
+    except Exception as e:
+        print("GeoJSON lookup error:", e)
+
+    raise HTTPException(status_code=404, detail="Location not found in any known local body")
+
+
+def find_ward(lat: float, lon: float, lb_id: Optional[int]):
+    """Return ward info dict or None if wards table is absent / no match."""
+    try:
+        with engine.connect() as conn:
+            if not _table_exists(conn, "wards"):
+                return None
+            row = conn.execute(
+                WARD_SQL, {"lat": lat, "lon": lon, "lb_id": lb_id}
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "ward_number": row[0],
+            "ward_name": row[1],
+            "ward_name_ml": row[2],
+        }
+    except Exception:
+        return None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.post("/locate")
+def locate(req: LocateRequest):
+    lb = find_local_body(req.lat, req.lon)
+    ward = find_ward(req.lat, req.lon, lb["id"])
+    return {
+        "lat": req.lat,
+        "lon": req.lon,
+        "local_body": lb["name"],
+        "local_body_ml": lb["name_ml"],
+        "body_type": lb["body_type"],
+        "lsgi_code": lb["lsgi_code"],
+        "district": lb["district"],
+        "ward": ward,   # dict with ward_number/ward_name or None
+    }
+
+
+@app.get("/locate")
+def locate_get(lat: float, lon: float):
+    lb = find_local_body(lat, lon)
+    ward = find_ward(lat, lon, lb["id"])
+    return {
+        "lat": lat,
+        "lon": lon,
+        "local_body": lb["name"],
+        "local_body_ml": lb["name_ml"],
+        "body_type": lb["body_type"],
+        "lsgi_code": lb["lsgi_code"],
+        "district": lb["district"],
+        "ward": ward,
+    }
+
+
+@app.post("/snap-road")
+def snap_road(req: SnapRoadRequest):
+    """
+    Find the nearest road segment within `radius_m` metres.
+
+    Returns the road name, highway class, responsible agency, distance,
+    and the snapped point on the road centre-line.
+
+    Returns 404 if no road is found within `radius_m`.
+    Callers should retry with a larger radius (e.g. 150 m) if 404.
+    """
+    params = {"lat": req.lat, "lon": req.lon, "radius_m": req.radius_m}
+
+    try:
+        with engine.connect() as conn:
+            if not _table_exists(conn, "road_segments"):
+                raise HTTPException(
+                    status_code=503,
+                    detail="road_segments table not loaded yet — run load_roads.py first"
+                )
+            row = conn.execute(SNAP_ROAD_SQL, params).fetchone()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No road found within {req.radius_m} m of ({req.lat}, {req.lon})"
+        )
+
+    return {
+        "road_segment_id": row[0],
+        "road_name": row[1],
+        "highway_type": row[2],
+        "agency_owner": row[3],
+        "ref": row[4],
+        "distance_m": round(row[5], 1),
+        "snapped_lat": round(row[6], 7),
+        "snapped_lon": round(row[7], 7),
+    }
+
+
+@app.post("/context")
+def context(req: ContextRequest):
+    """
+    Return spatial context for AI priority scoring.
+
+    Combines:
+    - Road importance (highway class) from nearest road
+    - Nearest critical POI (hospital / school / bus stop) within 500 m
+    - Local body classification
+
+    The backend / scoring engine calls this to enrich a report before
+    computing a priority score.
+    """
+    lat, lon = req.lat, req.lon
+    result: dict = {"lat": lat, "lon": lon}
+
+    # ── Nearest road ──────────────────────────────────────────────────────────
+    road_ctx: Optional[dict] = None
+    try:
+        with engine.connect() as conn:
+            if _table_exists(conn, "road_segments"):
+                row = conn.execute(
+                    SNAP_ROAD_SQL, {"lat": lat, "lon": lon, "radius_m": 100}
+                ).fetchone()
+                if row:
+                    hw = row[2] or "unknown"
+                    # Map highway type to a human-readable importance tier
+                    importance_map = {
+                        "motorway": "arterial", "motorway_link": "arterial",
+                        "trunk": "arterial", "trunk_link": "arterial",
+                        "primary": "major", "primary_link": "major",
+                        "secondary": "major", "secondary_link": "major",
+                        "tertiary": "collector", "tertiary_link": "collector",
+                        "residential": "local", "unclassified": "local", "road": "local",
+                    }
+                    road_ctx = {
+                        "road_segment_id": row[0],
+                        "road_name": row[1],
+                        "highway_type": hw,
+                        "importance": importance_map.get(hw, "local"),
+                        "agency_owner": row[3],
+                        "distance_m": round(row[5], 1),
+                    }
+    except Exception:
+        pass  # road context is optional; proceed without it
+
+    result["road"] = road_ctx
+
+    # ── Nearest critical POI ──────────────────────────────────────────────────
+    poi_ctx: Optional[dict] = None
+    try:
+        with engine.connect() as conn:
+            if _table_exists(conn, "pois"):
+                prow = conn.execute(
+                    CONTEXT_POI_SQL, {"lat": lat, "lon": lon}
+                ).fetchone()
+                if prow:
+                    poi_ctx = {
+                        "name": prow[0],
+                        "type": prow[1],
+                        "distance_m": round(prow[2], 1),
+                    }
+    except Exception:
+        pass  # pois table is optional (loaded separately)
+
+    result["nearest_critical_poi"] = poi_ctx
+
+    # ── Derived priority flag ─────────────────────────────────────────────────
+    is_critical_zone = False
+    if poi_ctx and poi_ctx["distance_m"] <= 200:
+        is_critical_zone = True
+    if road_ctx and road_ctx["importance"] in ("arterial", "major"):
+        is_critical_zone = True
+
+    result["is_critical_zone"] = is_critical_zone
+
+    return result
+
 
 @app.post("/match")
 def match(req: MatchRequest):
@@ -213,16 +521,17 @@ def match(req: MatchRequest):
         with engine.connect() as conn:
             rows = conn.execute(MATCH_SQL, params).fetchall()
 
-        matches = []
-        for row in rows:
-            matches.append({
+        matches = [
+            {
                 "id": row[0],
                 "issue_type": row[1],
                 "created_at": row[2].isoformat() if hasattr(row[2], 'isoformat') else str(row[2]),
                 "lat": row[3],
                 "lon": row[4],
                 "distance_m": round(row[5], 1),
-            })
+            }
+            for row in rows
+        ]
 
         return {
             "is_duplicate": len(matches) > 0,
@@ -230,7 +539,7 @@ def match(req: MatchRequest):
             "days": req.days,
             "matches": matches,
         }
-    except Exception as e:
+    except Exception:
         # 2. DB offline fallback: spatial Haversine distance match from stored reports
         stored = load_stored_reports()
         matches = []
@@ -257,6 +566,64 @@ def match(req: MatchRequest):
             "days": req.days,
             "matches": matches[:10],
         }
+
+
+@app.get("/hotspots")
+def hotspots(
+    radius_m: float = 100,
+    min_points: int = 3,
+    days: int = 60,
+):
+    """
+    Return a GeoJSON FeatureCollection of report clusters.
+
+    Uses PostGIS ST_ClusterDBSCAN. Each feature represents a cluster of
+    `min_points` or more reports within `radius_m` metres of each other,
+    filed in the last `days` days.
+
+    The frontend authority dashboard calls this to render a heatmap / cluster
+    layer on the map.
+    """
+    # eps in degrees ≈ radius_m / 111_000  (rough equirectangular approx)
+    eps_deg = radius_m / 111_000
+
+    try:
+        with engine.connect() as conn:
+            if not _table_exists(conn, "reports"):
+                return JSONResponse({"type": "FeatureCollection", "features": []})
+
+            rows = conn.execute(
+                HOTSPOT_SQL,
+                {"eps_deg": eps_deg, "min_points": min_points, "days": days},
+            ).fetchall()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    features = []
+    for row in rows:
+        cluster_id, issue_type, count, centroid_geojson, earliest, latest = row
+        features.append({
+            "type": "Feature",
+            "geometry": centroid_geojson,
+            "properties": {
+                "cluster_id": cluster_id,
+                "issue_type": issue_type,
+                "report_count": count,
+                "earliest": earliest.isoformat() if earliest else None,
+                "latest": latest.isoformat() if latest else None,
+            },
+        })
+
+    return JSONResponse({
+        "type": "FeatureCollection",
+        "features": features,
+        "meta": {
+            "radius_m": radius_m,
+            "min_points": min_points,
+            "days": days,
+            "cluster_count": len(features),
+        },
+    })
 
 
 # Helper endpoint to add report and persist across GIS queries
