@@ -1,7 +1,0 @@
-fastapi
-uvicorn
-geopandas
-sqlalchemy
-psycopg2-binary
-geoalchemy2
-osmnx
