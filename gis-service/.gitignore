@@ -1,0 +1,6 @@
+data/*
+!data/kerala_lsg_data.geojson
+cache/
+venv/
+.venv/
+__pycache__/

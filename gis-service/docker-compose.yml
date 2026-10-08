@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: nn_postgis
+    environment:
+      POSTGRES_USER: nn_user
+      POSTGRES_PASSWORD: nn_pass
+      POSTGRES_DB: nagar_nivaran
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
