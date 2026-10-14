@@ -1,47 +1,112 @@
 import type { ReportSchema } from '../types/report';
 
-const STORAGE_KEY = 'nagar-nivaran:report-queue';
+const QUEUE_KEY = 'nagar-nivaran:report-queue';
+const ALL_REPORTS_KEY = 'nagar-nivaran:all-reports';
 
-function readQueue(): ReportSchema[] {
+function readStorage<T>(key: string): T[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as ReportSchema[]) : [];
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T[]) : [];
   } catch {
     return [];
   }
 }
 
-function writeQueue(queue: ReportSchema[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(queue));
-}
-
-export function enqueueReport(report: ReportSchema): void {
-  const queue = readQueue();
-  queue.push(report);
-  writeQueue(queue);
-}
-
-export function getQueuedReports(): ReportSchema[] {
-  return readQueue();
-}
-
-export function removeFromQueue(id: string): void {
-  writeQueue(readQueue().filter((r) => r.id !== id));
-}
-
-export function updateReportStatus(id: string, status: ReportSchema['syncStatus']): void {
-  const queue = readQueue();
-  const target = queue.find((r) => r.id === id);
-  if (target) {
-    target.syncStatus = status;
-    writeQueue(queue);
+function writeStorage<T>(key: string, data: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (e) {
+    console.warn('LocalStorage quota limit reached, compressing payload:', e);
+    try {
+      // Strip large image payloads from older reports to preserve tickets & metadata
+      const pruned = data.map((item: any, idx) => {
+        if (idx > 0 && item.imageBase64) {
+          return { ...item, imageBase64: '' };
+        }
+        return item;
+      });
+      localStorage.setItem(key, JSON.stringify(pruned));
+    } catch (e2) {
+      console.error('Secondary storage error:', e2);
+    }
   }
 }
 
-// Call once on app start. Anything stuck "syncing" means the tab closed
-// mid-sync last time — reset it to "queued" so it gets retried.
+export function getAllReports(): ReportSchema[] {
+  // Read both all-reports and legacy queue to guarantee backwards compatibility
+  const all = readStorage<ReportSchema>(ALL_REPORTS_KEY);
+  const queue = readStorage<ReportSchema>(QUEUE_KEY);
+
+  const map = new Map<string, ReportSchema>();
+  for (const r of all) map.set(r.id, r);
+  for (const r of queue) {
+    if (!map.has(r.id)) {
+      map.set(r.id, r);
+    } else {
+      // Merge newer state if queue has it
+      map.set(r.id, { ...map.get(r.id)!, ...r });
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
+export function saveReport(report: ReportSchema): void {
+  const all = getAllReports();
+  const index = all.findIndex((r) => r.id === report.id);
+  if (index >= 0) {
+    all[index] = report;
+  } else {
+    all.unshift(report);
+  }
+  writeStorage(ALL_REPORTS_KEY, all);
+  try {
+    window.dispatchEvent(new CustomEvent('nn:reports-updated'));
+  } catch {}
+}
+
+export function enqueueReport(report: ReportSchema): void {
+  // Save in permanent record
+  saveReport(report);
+
+  // Add to sync queue
+  const queue = readStorage<ReportSchema>(QUEUE_KEY);
+  const existing = queue.findIndex((r) => r.id === report.id);
+  if (existing >= 0) {
+    queue[existing] = report;
+  } else {
+    queue.push(report);
+  }
+  writeStorage(QUEUE_KEY, queue);
+  try {
+    window.dispatchEvent(new CustomEvent('nn:reports-updated'));
+  } catch {}
+}
+
+export function getQueuedReports(): ReportSchema[] {
+  return getAllReports();
+}
+
+export function updateReportStatus(id: string, syncStatus: ReportSchema['syncStatus']): void {
+  const all = getAllReports();
+  const target = all.find((r) => r.id === id);
+  if (target) {
+    target.syncStatus = syncStatus;
+    writeStorage(ALL_REPORTS_KEY, all);
+  }
+
+  const queue = readStorage<ReportSchema>(QUEUE_KEY);
+  const qTarget = queue.find((r) => r.id === id);
+  if (qTarget) {
+    qTarget.syncStatus = syncStatus;
+    writeStorage(QUEUE_KEY, queue);
+  }
+}
+
 export function recoverStuckSyncs(): void {
-  const queue = readQueue();
+  const queue = readStorage<ReportSchema>(QUEUE_KEY);
   let changed = false;
   for (const r of queue) {
     if (r.syncStatus === 'syncing') {
@@ -49,31 +114,48 @@ export function recoverStuckSyncs(): void {
       changed = true;
     }
   }
-  if (changed) writeQueue(queue);
+  if (changed) writeStorage(QUEUE_KEY, queue);
 }
 
-// Module-level guard so the page-load sync and the 'online' event
-// can't both fire submitFn for the same report at the same time.
 let isSyncing = false;
 
-// Call this once connectivity returns (e.g. on the window 'online' event).
-// Retries every queued or previously-failed report through submitFn.
 export async function syncQueuedReports(
-  submitFn: (report: ReportSchema) => Promise<void>
+  submitFn?: (report: ReportSchema) => Promise<void>
 ): Promise<void> {
   if (isSyncing) return;
   isSyncing = true;
   try {
-    const pending = readQueue().filter(
+    const queue = readStorage<ReportSchema>(QUEUE_KEY).filter(
       (r) => r.syncStatus === 'queued' || r.syncStatus === 'failed'
     );
-    for (const report of pending) {
+
+    for (const report of queue) {
       updateReportStatus(report.id, 'syncing');
       try {
-        await submitFn(report);
-        removeFromQueue(report.id);
-      } catch {
-        updateReportStatus(report.id, 'failed');
+        if (submitFn) {
+          await submitFn(report);
+        } else {
+          // Default sync attempt to GIS service if online
+          const res = await fetch('http://localhost:8003/test/add-report', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              issue_type: report.issueType,
+              lat: report.location.latitude,
+              lon: report.location.longitude,
+            }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (!res.ok) throw new Error('Sync endpoint failed');
+        }
+        updateReportStatus(report.id, 'synced');
+        // Remove from pending queue once synced
+        const remaining = readStorage<ReportSchema>(QUEUE_KEY).filter((r) => r.id !== report.id);
+        writeStorage(QUEUE_KEY, remaining);
+      } catch (err) {
+        console.warn('Sync attempt deferred:', err);
+        // If server is not responding, leave queued for retry
+        updateReportStatus(report.id, 'queued');
       }
     }
   } finally {

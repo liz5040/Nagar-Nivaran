@@ -6,9 +6,10 @@ from PIL import Image
 # LOAD TRAINED YOLO11 MODEL
 # ---------------------------------------------------
 
-model = YOLO(
-    r"C:\Nagar Nivaran\runs\detect\train-2\weights\best.pt"
-)
+import os
+
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs", "detect", "train-2", "weights", "best.pt")
+model = YOLO(MODEL_PATH)
 
 # ---------------------------------------------------
 # PAGE CONFIGURATION

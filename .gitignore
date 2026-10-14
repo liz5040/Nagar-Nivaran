@@ -1,4 +1,16 @@
-
 node_modules/
 package-lock.json
 package.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+
+# Build artifacts
+frontend/dist/
+.DS_Store
+Thumbs.db
