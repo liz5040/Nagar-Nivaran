@@ -1,107 +1,138 @@
 """
-load_roads.py — Download and load the Ernakulam road network into PostGIS.
+load_roads.py — Download and load the road network into PostGIS.
+
+Strategy: Use a bounding box around the Kochi urban pilot area instead
+of a full district place-name query. Bbox queries are much faster and
+more reliable on public Overpass servers (~30s vs 10+ min for a district).
+
+The bbox covers Kochi city + immediate surroundings (Kalamassery, Edapally,
+Aluva, Perumbavoor, Tripunithura) — enough for the pilot phase.
 
 Run once (or re-run to refresh):
     python load_roads.py
 
-What it does:
-  1. Downloads all driveable road edges from OpenStreetMap for
-     Ernakulam district via osmnx (uses local Overpass cache when warm).
-  2. Assigns an `agency_owner` to every segment based on the OSM `highway`
-     tag and the presence of Kerala route-ref prefixes (NH / SH / MDR):
-       - NHAI   → national highways   (ref starts with NH / SH)
-       - PWD    → state / major-district roads (SH / MDR / primary)
-       - Local  → secondary, tertiary, residential, unclassified, etc.
-  3. Writes a `road_segments` table to the PostGIS DB with:
-       id, osm_id, name, highway_type, agency_owner, ref, geometry (LineString 4326)
-  4. Creates a GiST spatial index on `geometry`.
+Agency ownership logic:
+  - NHAI        → motorway, trunk, or ref starts with NH
+  - Kerala PWD  → primary or ref starts with SH / MDR
+  - Local Body  → everything else (secondary, tertiary, residential…)
 """
 
+import time
 import osmnx as ox
 import geopandas as gpd
 from sqlalchemy import create_engine, text
 
 DB_URL = "postgresql+psycopg2://nn_user:nn_pass@localhost:5432/nagar_nivaran"
-PLACE = "Ernakulam district, Kerala, India"
 
-# ── Overpass mirror (same settings as download_local_bodies.py) ──────────────
-ox.settings.overpass_url = "https://overpass.kumi.systems/api"
-ox.settings.overpass_endpoint = "https://overpass.kumi.systems/api"
-ox.settings.timeout = 300
+# ── Bounding box: Kochi city core (tight urban area for pilot) ───────────────
+# Covers: Kochi city, Edapally, Kalamassery, Tripunithura, Maradu
+# Tight bbox avoids the 13,876 sub-query problem from a full district bbox
+BBOX = (9.90, 76.25, 10.10, 76.42)   # (lat_min, lon_min, lat_max, lon_max)
+
+# Ordered Overpass endpoints (official first, mirrors as fallback)
+OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api",
+    "https://overpass.openstreetmap.ru/api",
+    "https://overpass.kumi.systems/api",
+]
+
+ox.settings.timeout = 180
 ox.settings.use_cache = True
+# Raise the max query area so osmnx sends ONE request instead of 13,000+
+ox.settings.max_query_area_size = 2_500_000_000  # ~2,500 km² in m²
 
-# Highway types we care about (driveable roads only)
 KEEP_HIGHWAY_TYPES = {
     "motorway", "trunk", "primary", "secondary", "tertiary",
     "residential", "unclassified", "road",
-    "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link",
+    "motorway_link", "trunk_link", "primary_link",
+    "secondary_link", "tertiary_link",
 }
 
 
 def infer_agency(row) -> str:
-    """Assign a responsible agency based on highway type and route ref."""
     ref = str(row.get("ref", "") or "").upper()
     hw = str(row.get("highway", "") or "").lower()
 
-    # National Highways → NHAI
     if hw in ("motorway", "motorway_link", "trunk", "trunk_link"):
         return "NHAI"
-    if any(ref.startswith(prefix) for prefix in ("NH",)):
+    if ref.startswith("NH"):
         return "NHAI"
-
-    # State Highways & Major District Roads → Kerala PWD
     if hw in ("primary", "primary_link"):
         return "Kerala PWD"
-    if any(ref.startswith(prefix) for prefix in ("SH", "MDR", "KL")):
+    if any(ref.startswith(p) for p in ("SH", "MDR", "KL")):
         return "Kerala PWD"
-
-    # Everything else → Local Body / ULB
     return "Local Body"
 
 
+def first_val(v):
+    return v[0] if isinstance(v, list) else v
+
+
+def download_with_fallback(bbox):
+    """Download road graph using bbox. Try each Overpass endpoint in order."""
+    south, west, north, east = bbox
+    last_err = None
+
+    for endpoint in OVERPASS_ENDPOINTS:
+        try:
+            print(f"  >> Trying: {endpoint}")
+            ox.settings.overpass_url = endpoint
+            ox.settings.overpass_endpoint = endpoint
+            G = ox.graph_from_bbox(
+                bbox=(north, south, east, west),
+                network_type="drive",
+                retain_all=False,
+            )
+            print(f"  OK Success")
+            return G
+        except Exception as e:
+            print(f"  FAIL: {type(e).__name__}: {str(e)[:100]}")
+            last_err = e
+            time.sleep(3)
+
+    raise RuntimeError(f"All Overpass endpoints failed. Last error: {last_err}")
+
+
 def main():
-    print(f"Downloading road network for: {PLACE}")
-    print("(Using Overpass cache if warm — first run may take a few minutes)")
+    south, west, north, east = BBOX
+    print(f"Downloading road network for pilot bbox:")
+    print(f"  lat {south}–{north}, lon {west}–{east}")
+    print(f"  (Kochi urban area + surroundings)")
+    print()
 
-    G = ox.graph_from_place(PLACE, network_type="drive", retain_all=False)
+    G = download_with_fallback(BBOX)
     _, gdf = ox.graph_to_gdfs(G, nodes=False, edges=True)
-
-    # Reset multi-index (u, v, key) to plain columns
     gdf = gdf.reset_index()
 
-    print(f"Raw edges: {len(gdf)}")
+    print(f"Raw edges downloaded: {len(gdf)}")
 
-    # ── Normalise the highway column (may be a list for dual-tagged edges) ───
-    def first_val(v):
-        return v[0] if isinstance(v, list) else v
-
+    # Normalise highway column (may be list for dual-tagged edges)
     gdf["highway_type"] = gdf["highway"].apply(first_val)
     gdf = gdf[gdf["highway_type"].isin(KEEP_HIGHWAY_TYPES)].copy()
     print(f"After filtering to driveable types: {len(gdf)}")
 
-    # ── Normalise ref ─────────────────────────────────────────────────────────
-    gdf["ref"] = gdf["ref"].apply(first_val) if "ref" in gdf.columns else None
-    gdf["name"] = gdf["name"].apply(first_val) if "name" in gdf.columns else None
-    gdf["osm_id"] = gdf["osmid"].apply(first_val) if "osmid" in gdf.columns else None
+    # Normalise other columns
+    for col in ("ref", "name", "osmid"):
+        if col in gdf.columns:
+            gdf[col] = gdf[col].apply(first_val)
+    gdf["osm_id"] = gdf.get("osmid")
 
-    # ── Agency ownership ──────────────────────────────────────────────────────
+    # Agency ownership
     gdf["agency_owner"] = gdf.apply(infer_agency, axis=1)
 
-    # ── Keep only what we need ────────────────────────────────────────────────
+    # Keep only what we need
     keep = ["osm_id", "name", "highway_type", "ref", "agency_owner", "geometry"]
     for col in keep:
         if col not in gdf.columns:
             gdf[col] = None
-    gdf = gdf[keep]
+    gdf = gdf[keep].to_crs(epsg=4326)
 
-    # Ensure geometry is LineString / MultiLineString in EPSG:4326
-    gdf = gdf.to_crs(epsg=4326)
-
-    # Explode MultiLineStrings so every row is a simple LineString
+    # Explode MultiLineStrings → simple LineStrings
     gdf = gdf.explode(index_parts=False).reset_index(drop=True)
-    print(f"Final segments (after explode): {len(gdf)}")
+    print(f"Final segments after explode: {len(gdf)}")
 
-    # ── Write to PostGIS ──────────────────────────────────────────────────────
+    # Write to PostGIS
+    print("\nWriting to PostGIS road_segments table...")
     engine = create_engine(DB_URL)
     gdf.to_postgis("road_segments", engine, if_exists="replace", index=False)
 

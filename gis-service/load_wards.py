@@ -22,6 +22,7 @@ Notes:
   - The script is idempotent: re-running replaces the `wards` table.
 """
 
+import time
 import osmnx as ox
 import geopandas as gpd
 import pandas as pd
@@ -30,10 +31,31 @@ from sqlalchemy import create_engine, text
 DB_URL = "postgresql+psycopg2://nn_user:nn_pass@localhost:5432/nagar_nivaran"
 PLACE = "Ernakulam district, Kerala, India"
 
-ox.settings.overpass_url = "https://overpass.kumi.systems/api"
-ox.settings.overpass_endpoint = "https://overpass.kumi.systems/api"
+OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api",
+    "https://overpass.openstreetmap.ru/api",
+    "https://overpass.kumi.systems/api",
+]
+
 ox.settings.timeout = 300
 ox.settings.use_cache = True
+
+
+def _features_with_fallback(place: str, tags: dict):
+    last_err = None
+    for endpoint in OVERPASS_ENDPOINTS:
+        try:
+            print(f"  >> Trying: {endpoint}")
+            ox.settings.overpass_url = endpoint
+            ox.settings.overpass_endpoint = endpoint
+            gdf = ox.features_from_place(place, tags=tags)
+            print(f"  OK Success with: {endpoint}")
+            return gdf
+        except Exception as e:
+            print(f"  FAIL ({endpoint}): {type(e).__name__}: {str(e)[:120]}")
+            last_err = e
+            time.sleep(3)
+    raise RuntimeError(f"All Overpass endpoints failed. Last error: {last_err}")
 
 
 def main():
@@ -43,7 +65,7 @@ def main():
         "boundary": "administrative",
         "admin_level": ["9", "10"],
     }
-    gdf = ox.features_from_place(PLACE, tags=tags)
+    gdf = _features_with_fallback(PLACE, tags=tags)
     gdf = gdf.reset_index()
 
     # Keep only polygon / multipolygon features (ward areas, not centroids)
