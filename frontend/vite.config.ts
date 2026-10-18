@@ -40,5 +40,18 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg}']
       }
     })
-  ]
+  ],
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/locate': 'http://localhost:8003',
+      '/snap-road': 'http://localhost:8003',
+      '/context': 'http://localhost:8003',
+      '/match': 'http://localhost:8003',
+      '/hotspots': 'http://localhost:8003',
+      '/detect': 'http://localhost:8001',
+      '/route': 'http://localhost:8000',
+    }
+  }
 })
