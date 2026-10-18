@@ -11,12 +11,14 @@ const NAV: { id: View; icon: string; label: string }[] = [
   { id: 'home',       icon: '🏠', label: 'Home' },
   { id: 'report',     icon: '📋', label: 'File Report' },
   { id: 'my-reports', icon: '🗂️', label: 'My Reports' },
+  { id: 'hotspots',   icon: '🗺️', label: 'GIS Hotspots' },
 ];
 
 const PAGE_TITLE: Record<View, string> = {
   'home':       'Home',
   'report':     'File Civic Report',
   'my-reports': 'My Reports',
+  'hotspots':   'Spatial Hotspots (PostGIS :8003)',
 };
 
 export default function Layout({ view, setView, isOnline, children }: LayoutProps) {

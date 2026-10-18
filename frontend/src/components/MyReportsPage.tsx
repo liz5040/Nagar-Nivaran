@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { View } from '../App';
 import { getAllReports, saveReport, syncQueuedReports } from '../lib/offlineQueue';
+import { formatWard, formatAgencyOwner } from '../lib/gisService';
 import type { ReportSchema } from '../types/report';
 
 interface MyReportsPageProps {
@@ -74,7 +75,25 @@ export default function MyReportsPage({ setView }: MyReportsPageProps) {
           body_type: 'gram_panchayat',
           lsgi_code: 'G07050',
           district: 'Ernakulam',
-          ward: 'Ward 04',
+          ward: {
+            ward_number: '04',
+            ward_name: 'Pannikuzhy',
+            ward_name_ml: null,
+          },
+          road: {
+            road_segment_id: 1042,
+            road_name: 'Puthencruz - Kolenchery Corridor (SH 41)',
+            highway_type: 'secondary',
+            importance: 'major',
+            agency_owner: 'Kerala PWD (Roads Wing)',
+            distance_m: 6.8,
+          },
+          nearest_critical_poi: {
+            name: 'Community Health Centre Puthencruz',
+            type: 'hospital',
+            distance_m: 145.2,
+          },
+          is_critical_zone: true,
         };
         rChanged = true;
       }
@@ -251,7 +270,19 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
     body_type: 'gram_panchayat',
     lsgi_code: 'G07050',
     district: 'Ernakulam',
-    ward: 'Ward 04',
+    ward: {
+      ward_number: '04',
+      ward_name: 'Pannikuzhy',
+    },
+    road: {
+      road_segment_id: 1042,
+      road_name: 'Puthencruz - Kolenchery Corridor (SH 41)',
+      highway_type: 'secondary',
+      importance: 'major',
+      agency_owner: 'Kerala PWD (Roads Wing)',
+      distance_m: 6.8,
+    },
+    is_critical_zone: true,
   };
 
   const rag = report.ragRouting || {
@@ -541,13 +572,89 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
                 </span>
                 <span className="badge badge-info">✓ Mapped</span>
               </div>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {gis.local_body}
+              <div className="flex-between">
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {gis.local_body} {gis.local_body_ml ? `(${gis.local_body_ml})` : ''}
+                </div>
+                {gis.ward && (
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 4,
+                      background: '#F0F9FF',
+                      color: '#0284C7',
+                      border: '1px solid #BAE6FD',
+                    }}
+                  >
+                    📍 {formatWard(gis.ward)}
+                  </span>
+                )}
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                 District: <strong>{gis.district || 'Ernakulam'}</strong> · Code: <strong>{gis.lsgi_code || 'G07050'}</strong>
               </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+
+              {/* Snapped Road and Responsible Agency */}
+              {gis.road && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: '#F8FAFC',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                    <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                      🛣️ {gis.road.road_name} ({gis.road.highway_type || 'corridor'})
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.65rem',
+                        fontWeight: 700,
+                        padding: '1px 6px',
+                        borderRadius: 4,
+                        background: '#E0F2FE',
+                        color: '#0369A1',
+                      }}
+                    >
+                      {formatAgencyOwner(gis.road.agency_owner)}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                    Snapped distance: {gis.road.distance_m}m · Tier: {gis.road.importance || 'major'}
+                  </div>
+                </div>
+              )}
+
+              {/* Critical POI Proximity / Critical Zone */}
+              {gis.is_critical_zone && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '6px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--danger-bg)',
+                    border: '1px solid var(--danger-border)',
+                    fontSize: '0.72rem',
+                    color: 'var(--danger)',
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <span>🚨</span>
+                  <span>
+                    Critical Zone: {gis.nearest_critical_poi ? `${gis.nearest_critical_poi.name} within ${gis.nearest_critical_poi.distance_m}m (Escalated Priority)` : 'Arterial Corridor (Escalated Priority)'}
+                  </span>
+                </div>
+              )}
+
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6 }}>
                 Coordinates: {report.location.latitude.toFixed(5)}°N, {report.location.longitude.toFixed(5)}°E
               </div>
             </div>

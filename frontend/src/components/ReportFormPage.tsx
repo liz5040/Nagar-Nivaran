@@ -2,6 +2,11 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { View } from '../App';
 import { enqueueReport, syncQueuedReports } from '../lib/offlineQueue';
 import { checkDuplicates } from '../lib/duplicateCheck';
+import {
+  resolveFullGISJurisdiction,
+  formatWard,
+  formatAgencyOwner,
+} from '../lib/gisService';
 import { queryRagRouting } from '../lib/ragService';
 import type { RouteResponse } from '../lib/ragService';
 import type {
@@ -153,22 +158,8 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
   async function fetchGIS(latitude: number, longitude: number) {
     setGisLoading(true);
     try {
-      const res = await fetch(
-        `http://localhost:8003/locate?lat=${latitude}&lon=${longitude}`,
-        { signal: AbortSignal.timeout(8000) }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const resData: GISJurisdictionResult = {
-          local_body: data.local_body,
-          local_body_ml: data.local_body_ml,
-          body_type: data.body_type,
-          lsgi_code: data.lsgi_code,
-          district: data.district,
-          ward: data.ward,
-        };
-        setGisResult(resData);
-      }
+      const resData = await resolveFullGISJurisdiction(latitude, longitude);
+      setGisResult(resData);
     } catch (err) {
       console.warn('GIS service unreachable:', err);
     } finally {
@@ -365,14 +356,31 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
 
           {/* GIS Evidence */}
           <div style={{ paddingTop: 10 }}>
-            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--accent)' }}>
-              📍 {gisResult?.local_body || 'Jurisdiction Mapped'}
+            <div className="flex-between">
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--accent)' }}>
+                📍 {gisResult?.local_body || 'Jurisdiction Mapped'}
+              </div>
+              {gisResult?.ward && (
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--info)' }}>
+                  {formatWard(gisResult.ward)}
+                </span>
+              )}
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2 }}>
               {gisResult?.district ? `${gisResult.district} District · ` : ''}
               {gisResult?.body_type?.replace('_', ' ').toUpperCase() || 'LOCAL BODY'}
               {gisResult?.lsgi_code ? ` (Code: ${gisResult.lsgi_code})` : ''}
             </div>
+            {gisResult?.road && (
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-primary)', marginTop: 4, fontWeight: 600 }}>
+                🛣️ Snapped Corridor: {gisResult.road.road_name} ({gisResult.road.highway_type}) · {formatAgencyOwner(gisResult.road.agency_owner)}
+              </div>
+            )}
+            {gisResult?.is_critical_zone && (
+              <div style={{ fontSize: '0.7rem', color: 'var(--danger)', marginTop: 2, fontWeight: 700 }}>
+                🚨 High-Priority Critical Zone Verified
+              </div>
+            )}
           </div>
 
           {/* Megha's PostGIS Duplicate Match Evidence */}
@@ -654,18 +662,94 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                   {gisLoading ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                       <div className="spinner" style={{ width: 14, height: 14, borderTopColor: 'var(--accent)' }} />
-                      <span>Querying PostGIS LSGD boundaries…</span>
+                      <span>Querying PostGIS LSGD boundaries, roads & spatial context…</span>
                     </div>
                   ) : gisResult ? (
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--accent)' }}>
-                        {gisResult.local_body}
+                      <div className="flex-between">
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--accent)' }}>
+                          {gisResult.local_body} {gisResult.local_body_ml ? `(${gisResult.local_body_ml})` : ''}
+                        </div>
+                        {gisResult.ward && (
+                          <span
+                            style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                              background: '#F0F9FF',
+                              color: '#0284C7',
+                              border: '1px solid #BAE6FD',
+                            }}
+                          >
+                            📍 {formatWard(gisResult.ward)}
+                          </span>
+                        )}
                       </div>
+
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                         {gisResult.district ? `${gisResult.district} District · ` : ''}
                         Type: <span style={{ textTransform: 'capitalize' }}>{gisResult.body_type?.replace('_', ' ') || 'Local Body'}</span>
                         {gisResult.lsgi_code ? ` · Code: ${gisResult.lsgi_code}` : ''}
                       </div>
+
+                      {/* Snapped Road Context (Megha's /snap-road) */}
+                      {gisResult.road && (
+                        <div
+                          style={{
+                            marginTop: 10,
+                            padding: '8px 10px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: '#F8FAFC',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                              🛣️ {gisResult.road.road_name} ({gisResult.road.highway_type || 'road'})
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '0.65rem',
+                                fontWeight: 700,
+                                padding: '1px 6px',
+                                borderRadius: 4,
+                                background: '#E0F2FE',
+                                color: '#0369A1',
+                              }}
+                            >
+                              {formatAgencyOwner(gisResult.road.agency_owner)}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                            Snapped distance: {gisResult.road.distance_m}m · Importance: {gisResult.road.importance || 'local'}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Critical POI / Critical Zone Indicator (Megha's /context) */}
+                      {gisResult.is_critical_zone && (
+                        <div
+                          style={{
+                            marginTop: 8,
+                            padding: '6px 10px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--danger-bg)',
+                            border: '1px solid var(--danger-border)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            fontSize: '0.72rem',
+                            color: 'var(--danger)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span>🚨</span>
+                          <span>
+                            High-Priority Zone: {gisResult.nearest_critical_poi ? `Within ${gisResult.nearest_critical_poi.distance_m}m of ${gisResult.nearest_critical_poi.name} (${gisResult.nearest_critical_poi.type})` : 'Arterial Transport Corridor'}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
@@ -1205,9 +1289,26 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                 <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
                   Assigned Authority (GIS PostGIS :8003)
                 </div>
-                <div style={{ fontWeight: 700, color: 'var(--accent)' }}>
-                  📍 {gisResult?.local_body || 'Vadavukode-Puthencruz Gramapanachayath'}
+                <div className="flex-between">
+                  <div style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                    📍 {gisResult?.local_body || 'Vadavukode-Puthencruz Grama Panchayat'}
+                  </div>
+                  {gisResult?.ward && (
+                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--info)' }}>
+                      {formatWard(gisResult.ward)}
+                    </span>
+                  )}
                 </div>
+                {gisResult?.road && (
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-primary)', marginTop: 4, fontWeight: 600 }}>
+                    🛣️ Snapped Road: {gisResult.road.road_name} · Maintained by {formatAgencyOwner(gisResult.road.agency_owner)}
+                  </div>
+                )}
+                {gisResult?.is_critical_zone && (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--danger)', marginTop: 2, fontWeight: 700 }}>
+                    🚨 High-Priority Critical Zone (Hospital / School proximity or arterial road)
+                  </div>
+                )}
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                   {gisResult?.district ? `${gisResult.district} District · ` : 'Ernakulam District · '}
                   Coords: {lat?.toFixed(5)}°N, {lng?.toFixed(5)}°E

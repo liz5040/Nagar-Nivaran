@@ -26,13 +26,76 @@ export interface CVAnalysisResult {
   boxes_count?: number;
 }
 
+export interface GISWard {
+  ward_number?: string | number | null;
+  ward_name?: string | null;
+  ward_name_ml?: string | null;
+}
+
+export interface GISRoadContext {
+  road_segment_id?: number | null;
+  road_name?: string | null;
+  highway_type?: string | null;
+  importance?: 'arterial' | 'major' | 'collector' | 'local' | string | null;
+  agency_owner?: string | null;
+  distance_m?: number | null;
+  ref?: string | null;
+  snapped_lat?: number | null;
+  snapped_lon?: number | null;
+}
+
+export interface GISCriticalPOI {
+  name?: string | null;
+  type?: string | null;
+  distance_m?: number | null;
+}
+
+export interface GISContextResult {
+  lat: number;
+  lon: number;
+  road?: GISRoadContext | null;
+  nearest_critical_poi?: GISCriticalPOI | null;
+  is_critical_zone: boolean;
+}
+
 export interface GISJurisdictionResult {
   local_body?: string;
   local_body_ml?: string;
   body_type?: string;
   lsgi_code?: string;
   district?: string;
-  ward?: string | null;
+  ward?: GISWard | string | null;
+  road?: GISRoadContext | null;
+  nearest_critical_poi?: GISCriticalPOI | null;
+  is_critical_zone?: boolean;
+}
+
+export interface HotspotClusterProps {
+  cluster_id: number;
+  issue_type: string;
+  report_count: number;
+  earliest: string | null;
+  latest: string | null;
+}
+
+export interface HotspotFeature {
+  type: 'Feature';
+  geometry: {
+    type: 'Point';
+    coordinates: [number, number]; // [lon, lat]
+  };
+  properties: HotspotClusterProps;
+}
+
+export interface HotspotsResponse {
+  type: 'FeatureCollection';
+  features: HotspotFeature[];
+  meta: {
+    radius_m: number;
+    min_points: number;
+    days: number;
+    cluster_count: number;
+  };
 }
 
 export interface DuplicateMatchItem {
