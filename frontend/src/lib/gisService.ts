@@ -68,6 +68,46 @@ export async function locateCoordinates(
     console.warn('GIS /locate service offline, using regional LSGD fallback:', err);
   }
 
+  // Fallback for Idukki / Thodupuzha region
+  const isIdukki = lat >= 9.50 && lat <= 10.30 && lon >= 76.60 && lon <= 77.40;
+  if (isIdukki) {
+    const isThodupuzha = Math.hypot(lat - 9.8959, lon - 76.7184) < 0.08;
+    return {
+      local_body: 'Thodupuzha Municipality',
+      local_body_ml: 'തൊടുപുഴ നഗരസഭ',
+      body_type: 'municipality',
+      lsgi_code: 'M06020',
+      district: 'Idukki',
+      locality: isThodupuzha ? 'Thodupuzha Town' : 'Idukki',
+      formatted_address: isThodupuzha ? 'Thodupuzha, Idukki' : 'Idukki, Kerala',
+      ward: {
+        ward_number: isThodupuzha ? '1' : null,
+        ward_name: isThodupuzha ? 'Thodupuzha Central' : 'Idukki',
+        ward_name_ml: isThodupuzha ? 'തൊടുപുഴ സെൻട്രൽ' : null,
+      },
+    };
+  }
+
+  // Fallback for Thrissur region
+  const isThrissur = lat >= 10.45 && lat <= 10.60 && lon >= 76.15 && lon <= 76.30;
+  if (isThrissur) {
+    const isPunkunnam = Math.hypot(lat - 10.5344, lon - 76.2005) < 0.018;
+    return {
+      local_body: 'Thrissur Municipal Corporation',
+      local_body_ml: 'തൃശ്ശൂർ',
+      body_type: 'municipal_corporation',
+      lsgi_code: 'C08004',
+      district: 'Thrissur',
+      locality: isPunkunnam ? 'Punkunnam' : 'Thrissur City',
+      formatted_address: isPunkunnam ? 'Punkunnam, Thrissur' : 'Thrissur, Kerala',
+      ward: {
+        ward_number: isPunkunnam ? '2' : '25',
+        ward_name: isPunkunnam ? 'Punkunnam' : 'Thekkinkadu / City Center',
+        ward_name_ml: isPunkunnam ? 'പൂങ്കുന്നം' : 'തേക്കിൻകാട്',
+      },
+    };
+  }
+
   // Fallback for Kochi / Ernakulam demo region
   const isKochi = lat >= 9.85 && lat <= 10.15 && lon >= 76.15 && lon <= 76.45;
   if (isKochi) {
@@ -77,6 +117,8 @@ export async function locateCoordinates(
       body_type: 'municipal_corporation',
       lsgi_code: 'C07003',
       district: 'Ernakulam',
+      locality: 'Marine Drive',
+      formatted_address: 'Marine Drive, Kochi',
       ward: {
         ward_number: '34',
         ward_name: 'Marine Drive / Central',
