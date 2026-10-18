@@ -217,27 +217,55 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
 
     setPhoto(file);
     setPhotoURL(URL.createObjectURL(file));
+    await analyzePhotoWithCV(file);
+  }
+
+  async function analyzePhotoWithCV(fileToAnalyze?: File | null) {
+    let fileToSend = fileToAnalyze || photo;
+    if (!fileToSend && photoURL) {
+      try {
+        const resp = await fetch(photoURL);
+        const blob = await resp.blob();
+        fileToSend = new File([blob], 'captured_road_image.jpg', { type: blob.type || 'image/jpeg' });
+      } catch (e) {
+        console.warn('Could not extract file from photoURL:', e);
+      }
+    }
+
+    if (!fileToSend) return;
+
     setCvResult(null);
     setCvError(null);
     setCvLoading(true);
 
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', fileToSend);
 
-      const res = await fetch('http://localhost:8001/detect', {
-        method: 'POST',
-        body: formData,
-        signal: AbortSignal.timeout(20000),
-      });
+      // Try localhost:8001, then fallback to explicit 127.0.0.1:8001
+      let res: Response | null = null;
+      try {
+        res = await fetch('http://localhost:8001/detect', {
+          method: 'POST',
+          body: formData,
+          signal: AbortSignal.timeout(15000),
+        });
+      } catch (netErr) {
+        console.warn('localhost:8001 unreachable, trying 127.0.0.1:8001:', netErr);
+        const formData2 = new FormData();
+        formData2.append('file', fileToSend);
+        res = await fetch('http://127.0.0.1:8001/detect', {
+          method: 'POST',
+          body: formData2,
+          signal: AbortSignal.timeout(15000),
+        });
+      }
 
-      if (!res.ok) {
-        throw new Error(`CV Service HTTP ${res.status}`);
+      if (!res || !res.ok) {
+        throw new Error(`CV Service HTTP ${res?.status || 'network error'}`);
       }
 
       const data = await res.json();
-      // cv-service response format:
-      // { detected: boolean, issue_type: string|null, confidence: number, area_percentage: number, severity: string, boxes_count: number }
       const analysis: CVAnalysisResult = {
         detected: !!data.detected,
         issue_type: data.issue_type || (data.detected ? 'Pothole' : null),
@@ -256,7 +284,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
       }
     } catch (err: any) {
       console.error('CV analysis error:', err);
-      setCvError('Could not reach CV service at port 8001. You can still file the report manually.');
+      setCvError('Could not reach CV service at port 8001. You can retry below or file the report manually.');
       if (!issueType) setIssueType('Pothole');
     } finally {
       setCvLoading(false);
@@ -541,13 +569,21 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
             />
 
             {photoURL && (
-              <div style={{ marginTop: 10, display: 'flex', gap: 10 }}>
+              <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => fileRef.current?.click()}
                 >
                   🔄 Change Photo
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => analyzePhotoWithCV(photo)}
+                  disabled={cvLoading}
+                >
+                  {cvLoading ? 'Scanning…' : '🤖 Run AI Scan (:8001)'}
                 </button>
               </div>
             )}
@@ -610,8 +646,31 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
             )}
 
             {cvError && (
-              <div style={{ marginTop: 12, fontSize: '0.78rem', color: 'var(--warning)', background: 'var(--warning-bg)', padding: '10px 12px', borderRadius: 'var(--radius-sm)' }}>
-                ⚠️ {cvError}
+              <div
+                style={{
+                  marginTop: 12,
+                  fontSize: '0.78rem',
+                  color: 'var(--warning)',
+                  background: 'var(--warning-bg)',
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-sm)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <div>⚠️ {cvError}</div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px' }}
+                  onClick={() => analyzePhotoWithCV(photo)}
+                  disabled={cvLoading}
+                >
+                  {cvLoading ? 'Scanning…' : '🔄 Retry AI Verification'}
+                </button>
               </div>
             )}
           </div>
