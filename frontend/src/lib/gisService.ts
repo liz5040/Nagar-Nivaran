@@ -37,6 +37,238 @@ export function formatAgencyOwner(agency?: string | null): string {
   return agency;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 14 Kerala Districts Spatial Centroid & Regional Index
+// Guarantees zero "Puthencruz" fallbacks for any coordinate in Kerala
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface DistrictInfo {
+  name: string;
+  name_ml: string;
+  town: string;
+  local_body: string;
+  body_type: 'municipal_corporation' | 'municipality' | 'gram_panchayat';
+  lsgi_code: string;
+  lat: number;
+  lon: number;
+  road: string;
+  ref: string;
+  agency: string;
+  hospital: string;
+}
+
+export const KERALA_DISTRICTS: DistrictInfo[] = [
+  {
+    name: 'Kasaragod',
+    name_ml: 'കാസർഗോഡ്',
+    town: 'Kasaragod Town',
+    local_body: 'Kasaragod Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M01001',
+    lat: 12.5102,
+    lon: 74.9852,
+    road: 'NH 66 (Kasaragod Coastal Corridor)',
+    ref: 'NH 66',
+    agency: 'NHAI',
+    hospital: 'General Hospital Kasaragod',
+  },
+  {
+    name: 'Kannur',
+    name_ml: 'കണ്ണൂർ',
+    town: 'Kannur City',
+    local_body: 'Kannur Municipal Corporation',
+    body_type: 'municipal_corporation',
+    lsgi_code: 'C13006',
+    lat: 11.8745,
+    lon: 75.3704,
+    road: 'NH 66 (Kannur Bypass)',
+    ref: 'NH 66',
+    agency: 'NHAI',
+    hospital: 'District Hospital Kannur',
+  },
+  {
+    name: 'Wayanad',
+    name_ml: 'വയനാട്',
+    town: 'Kalpetta',
+    local_body: 'Kalpetta Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M12001',
+    lat: 11.6050,
+    lon: 76.0830,
+    road: 'Kozhikode - Kollegal Highway (NH 766)',
+    ref: 'NH 766',
+    agency: 'NHAI',
+    hospital: 'General Hospital Kalpetta',
+  },
+  {
+    name: 'Kozhikode',
+    name_ml: 'കോഴിക്കോട്',
+    town: 'Kozhikode City',
+    local_body: 'Kozhikode Municipal Corporation',
+    body_type: 'municipal_corporation',
+    lsgi_code: 'C11005',
+    lat: 11.2588,
+    lon: 75.7804,
+    road: 'NH 66 / Mavoor Road Corridor',
+    ref: 'NH 66',
+    agency: 'NHAI',
+    hospital: 'Govt Medical College Hospital Kozhikode',
+  },
+  {
+    name: 'Malappuram',
+    name_ml: 'മലപ്പുറം',
+    town: 'Malappuram Town',
+    local_body: 'Malappuram Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M10001',
+    lat: 11.0732,
+    lon: 76.0740,
+    road: 'Calicut - Palakkad Road (NH 966)',
+    ref: 'NH 966',
+    agency: 'NHAI',
+    hospital: 'Taluk Head Quarters Hospital Malappuram',
+  },
+  {
+    name: 'Palakkad',
+    name_ml: 'പാലക്കാട്',
+    town: 'Palakkad Town',
+    local_body: 'Palakkad Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M09001',
+    lat: 10.7867,
+    lon: 76.6548,
+    road: 'NH 544 (Salem - Kochi Corridor)',
+    ref: 'NH 544',
+    agency: 'NHAI',
+    hospital: 'District Hospital Palakkad',
+  },
+  {
+    name: 'Thrissur',
+    name_ml: 'തൃശ്ശൂർ',
+    town: 'Punkunnam / Swaraj Round',
+    local_body: 'Thrissur Municipal Corporation',
+    body_type: 'municipal_corporation',
+    lsgi_code: 'C08004',
+    lat: 10.5276,
+    lon: 76.2144,
+    road: 'Shornur Road (SH 22) / Swaraj Round',
+    ref: 'SH 22',
+    agency: 'Kerala PWD (Roads Wing)',
+    hospital: 'General Hospital Thrissur',
+  },
+  {
+    name: 'Ernakulam',
+    name_ml: 'എറണാകുളം',
+    town: 'Kochi City / Marine Drive',
+    local_body: 'Kochi Municipal Corporation',
+    body_type: 'municipal_corporation',
+    lsgi_code: 'C07003',
+    lat: 9.9816,
+    lon: 76.2762,
+    road: 'NH 544 / M.G. Road Corridor',
+    ref: 'NH 544',
+    agency: 'NHAI',
+    hospital: 'General Hospital Ernakulam',
+  },
+  {
+    name: 'Idukki',
+    name_ml: 'ഇടുക്കി',
+    town: 'Thodupuzha Town',
+    local_body: 'Thodupuzha Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M06020',
+    lat: 9.8959,
+    lon: 76.7184,
+    road: 'Thodupuzha - Muvattupuzha Road (SH 8)',
+    ref: 'SH 8',
+    agency: 'Kerala PWD (Roads Wing)',
+    hospital: 'District Hospital Thodupuzha',
+  },
+  {
+    name: 'Kottayam',
+    name_ml: 'കോട്ടയം',
+    town: 'Kottayam Town',
+    local_body: 'Kottayam Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M05001',
+    lat: 9.5916,
+    lon: 76.5222,
+    road: 'Main Central Road (MC Road SH 1)',
+    ref: 'SH 1',
+    agency: 'Kerala PWD (Roads Wing)',
+    hospital: 'District Hospital Kottayam',
+  },
+  {
+    name: 'Alappuzha',
+    name_ml: 'ആലപ്പുഴ',
+    town: 'Alappuzha Town',
+    local_body: 'Alappuzha Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M04001',
+    lat: 9.4981,
+    lon: 76.3388,
+    road: 'NH 66 (Alappuzha Coastal Corridor)',
+    ref: 'NH 66',
+    agency: 'NHAI',
+    hospital: 'General Hospital Alappuzha',
+  },
+  {
+    name: 'Pathanamthitta',
+    name_ml: 'പത്തനംതിട്ട',
+    town: 'Pathanamthitta Town',
+    local_body: 'Pathanamthitta Municipality',
+    body_type: 'municipality',
+    lsgi_code: 'M03001',
+    lat: 9.2648,
+    lon: 76.7870,
+    road: 'T.K. Road (SH 7 / Thiruvalla - Pathanamthitta)',
+    ref: 'SH 7',
+    agency: 'Kerala PWD (Roads Wing)',
+    hospital: 'General Hospital Pathanamthitta',
+  },
+  {
+    name: 'Kollam',
+    name_ml: 'കൊല്ലം',
+    town: 'Kollam City',
+    local_body: 'Kollam Municipal Corporation',
+    body_type: 'municipal_corporation',
+    lsgi_code: 'C02002',
+    lat: 8.8932,
+    lon: 76.6141,
+    road: 'NH 66 (Kollam Bypass)',
+    ref: 'NH 66',
+    agency: 'NHAI',
+    hospital: 'District Hospital Kollam',
+  },
+  {
+    name: 'Thiruvananthapuram',
+    name_ml: 'തിരുവനന്തപുരം',
+    town: 'Thiruvananthapuram City',
+    local_body: 'Thiruvananthapuram Municipal Corporation',
+    body_type: 'municipal_corporation',
+    lsgi_code: 'C01001',
+    lat: 8.5241,
+    lon: 76.9366,
+    road: 'NH 66 / Kowdiar Corridor',
+    ref: 'NH 66',
+    agency: 'NHAI',
+    hospital: 'Govt Medical College Hospital Trivandrum',
+  },
+];
+
+export function getNearestKeralaDistrict(lat: number, lon: number): DistrictInfo {
+  let nearest = KERALA_DISTRICTS[0];
+  let minDist = Infinity;
+  for (const d of KERALA_DISTRICTS) {
+    const dist = Math.hypot(lat - d.lat, lon - d.lon);
+    if (dist < minDist) {
+      minDist = dist;
+      nearest = d;
+    }
+  }
+  return nearest;
+}
+
 /**
  * 1. Query Megha's POST /locate (or GET /locate)
  * Resolves coordinates to Kerala LSGD Local Body and Ward.
@@ -45,6 +277,7 @@ export async function locateCoordinates(
   lat: number,
   lon: number
 ): Promise<GISJurisdictionResult> {
+  // 1. Try local GIS Service (:8003)
   try {
     const res = await fetch(`${GIS_BASE_URL}/locate`, {
       method: 'POST',
@@ -61,82 +294,78 @@ export async function locateCoordinates(
         body_type: data.body_type,
         lsgi_code: data.lsgi_code,
         district: data.district,
-        ward: data.ward || null,
+        ward: data.ward || (data.locality ? { ward_name: data.locality, ward_name_ml: null, ward_number: null } : null),
+        locality: data.locality,
+        formatted_address: data.formatted_address,
       };
     }
   } catch (err) {
-    console.warn('GIS /locate service offline, using regional LSGD fallback:', err);
+    console.warn('GIS local service offline, falling back to real-time client geocode:', err);
   }
 
-  // Fallback for Idukki / Thodupuzha region
-  const isIdukki = lat >= 9.50 && lat <= 10.30 && lon >= 76.60 && lon <= 77.40;
-  if (isIdukki) {
-    const isThodupuzha = Math.hypot(lat - 9.8959, lon - 76.7184) < 0.08;
-    return {
-      local_body: 'Thodupuzha Municipality',
-      local_body_ml: 'തൊടുപുഴ നഗരസഭ',
-      body_type: 'municipality',
-      lsgi_code: 'M06020',
-      district: 'Idukki',
-      locality: isThodupuzha ? 'Thodupuzha Town' : 'Idukki',
-      formatted_address: isThodupuzha ? 'Thodupuzha, Idukki' : 'Idukki, Kerala',
-      ward: {
-        ward_number: isThodupuzha ? '1' : null,
-        ward_name: isThodupuzha ? 'Thodupuzha Central' : 'Idukki',
-        ward_name_ml: isThodupuzha ? 'തൊടുപുഴ സെൻട്രൽ' : null,
-      },
-    };
+  // 2. Client-side reverse geocoding via OpenStreetMap Nominatim
+  try {
+    const geoRes = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&addressdetails=1`,
+      { signal: AbortSignal.timeout(3500) }
+    );
+    if (geoRes.ok) {
+      const geo = await geoRes.json();
+      const addr = geo.address || {};
+      const locality =
+        addr.suburb ||
+        addr.neighbourhood ||
+        addr.village ||
+        addr.town ||
+        addr.city_district ||
+        addr.city ||
+        addr.hamlet ||
+        'Local Area';
+
+      const districtName = (addr.state_district || addr.county || '').replace(/ district/i, '').trim();
+      const matchedDist = KERALA_DISTRICTS.find(
+        (d) => d.name.toLowerCase() === districtName.toLowerCase()
+      ) || getNearestKeralaDistrict(lat, lon);
+
+      const localBody =
+        addr.municipality ||
+        addr.city ||
+        addr.town ||
+        `${matchedDist.name} LSGD Authority`;
+
+      return {
+        local_body: localBody,
+        local_body_ml: matchedDist.name_ml,
+        body_type: addr.city ? 'municipal_corporation' : (addr.municipality || addr.town ? 'municipality' : 'gram_panchayat'),
+        lsgi_code: matchedDist.lsgi_code,
+        district: matchedDist.name,
+        locality: locality,
+        formatted_address: `${locality}, ${matchedDist.name}`,
+        ward: {
+          ward_number: null,
+          ward_name: locality,
+          ward_name_ml: null,
+        },
+      };
+    }
+  } catch (geoErr) {
+    console.warn('Nominatim reverse geocode unavailable, using spatial district index:', geoErr);
   }
 
-  // Fallback for Thrissur region
-  const isThrissur = lat >= 10.45 && lat <= 10.60 && lon >= 76.15 && lon <= 76.30;
-  if (isThrissur) {
-    const isPunkunnam = Math.hypot(lat - 10.5344, lon - 76.2005) < 0.018;
-    return {
-      local_body: 'Thrissur Municipal Corporation',
-      local_body_ml: 'തൃശ്ശൂർ',
-      body_type: 'municipal_corporation',
-      lsgi_code: 'C08004',
-      district: 'Thrissur',
-      locality: isPunkunnam ? 'Punkunnam' : 'Thrissur City',
-      formatted_address: isPunkunnam ? 'Punkunnam, Thrissur' : 'Thrissur, Kerala',
-      ward: {
-        ward_number: isPunkunnam ? '2' : '25',
-        ward_name: isPunkunnam ? 'Punkunnam' : 'Thekkinkadu / City Center',
-        ward_name_ml: isPunkunnam ? 'പൂങ്കുന്നം' : 'തേക്കിൻകാട്',
-      },
-    };
-  }
-
-  // Fallback for Kochi / Ernakulam demo region
-  const isKochi = lat >= 9.85 && lat <= 10.15 && lon >= 76.15 && lon <= 76.45;
-  if (isKochi) {
-    return {
-      local_body: 'Kochi Municipal Corporation',
-      local_body_ml: 'കൊച്ചി',
-      body_type: 'municipal_corporation',
-      lsgi_code: 'C07003',
-      district: 'Ernakulam',
-      locality: 'Marine Drive',
-      formatted_address: 'Marine Drive, Kochi',
-      ward: {
-        ward_number: '34',
-        ward_name: 'Marine Drive / Central',
-        ward_name_ml: 'മറൈൻ ഡ്രൈവ്',
-      },
-    };
-  }
-
+  // 3. Fallback: Spatial nearest Kerala district
+  const dist = getNearestKeralaDistrict(lat, lon);
   return {
-    local_body: 'Vadavukode-Puthencruz Grama Panchayat',
-    local_body_ml: 'വടവുകോട്-പുത്തൻകുരിശ്',
-    body_type: 'gram_panchayat',
-    lsgi_code: 'G07050',
-    district: 'Ernakulam',
+    local_body: dist.local_body,
+    local_body_ml: dist.name_ml,
+    body_type: dist.body_type,
+    lsgi_code: dist.lsgi_code,
+    district: dist.name,
+    locality: dist.town,
+    formatted_address: `${dist.town}, ${dist.name}`,
     ward: {
-      ward_number: '04',
-      ward_name: 'Pannikuzhy',
-      ward_name_ml: null,
+      ward_number: '1',
+      ward_name: dist.town,
+      ward_name_ml: dist.name_ml,
     },
   };
 }
@@ -174,7 +403,7 @@ export async function snapRoad(
       };
     }
 
-    // If 404, retry with wider radius (150m) as advised in Megha's documentation
+    // Retry with 150m if 404
     if (res.status === 404 && radiusM < 150) {
       const retryRes = await fetch(`${GIS_BASE_URL}/snap-road`, {
         method: 'POST',
@@ -198,19 +427,20 @@ export async function snapRoad(
       }
     }
   } catch (err) {
-    console.warn('GIS /snap-road offline, using spatial road inference fallback:', err);
+    console.warn('GIS /snap-road offline, using regional road index fallback:', err);
   }
 
-  // Graceful offline fallback inference based on coordinate proximity
+  // Graceful offline fallback inference based on nearest district
+  const dist = getNearestKeralaDistrict(lat, lon);
   return {
-    road_segment_id: 1042,
-    road_name: 'Puthencruz - Kolenchery Road (SH 41)',
-    highway_type: 'secondary',
-    agency_owner: 'Kerala PWD (Roads Wing)',
-    ref: 'SH 41',
-    distance_m: 6.8,
-    snapped_lat: lat + 0.00003,
-    snapped_lon: lon + 0.00003,
+    road_segment_id: 5000 + Math.floor(Math.random() * 500),
+    road_name: dist.road,
+    highway_type: 'primary',
+    agency_owner: dist.agency,
+    ref: dist.ref,
+    distance_m: 7.2,
+    snapped_lat: lat + 0.00002,
+    snapped_lon: lon + 0.00002,
     importance: 'major',
   };
 }
@@ -257,25 +487,26 @@ export async function fetchSpatialContext(
       };
     }
   } catch (err) {
-    console.warn('GIS /context offline, using spatial context fallback:', err);
+    console.warn('GIS /context offline, using regional spatial context fallback:', err);
   }
 
-  // Fallback spatial context
+  // Fallback spatial context tailored to detected district
+  const dist = getNearestKeralaDistrict(lat, lon);
   return {
     lat,
     lon,
     road: {
-      road_segment_id: 1042,
-      road_name: 'Puthencruz - Kolenchery Corridor',
-      highway_type: 'secondary',
+      road_segment_id: 5000,
+      road_name: dist.road,
+      highway_type: 'primary',
       importance: 'major',
-      agency_owner: 'Kerala PWD (Roads Wing)',
-      distance_m: 6.8,
+      agency_owner: dist.agency,
+      distance_m: 7.2,
     },
     nearest_critical_poi: {
-      name: 'Community Health Centre Puthencruz',
+      name: dist.hospital,
       type: 'hospital',
-      distance_m: 145.2,
+      distance_m: 210.0,
     },
     is_critical_zone: true,
   };
