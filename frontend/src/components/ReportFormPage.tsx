@@ -140,14 +140,32 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
         // Query GIS service
         fetchGIS(latitude, longitude);
       },
-      (err) => {
+      async (err) => {
         console.warn('GPS location error:', err);
-        // Fallback default coordinates (Kerala region) so demo always works smoothly
-        const fallbackLat = 9.96518;
-        const fallbackLng = 76.40959;
+        // Try IP-based location fallback so user gets their actual area in Kerala
+        try {
+          const ipRes = await fetch('https://freeipapi.com/api/json', { signal: AbortSignal.timeout(3000) });
+          if (ipRes.ok) {
+            const ipData = await ipRes.json();
+            if (ipData.latitude && ipData.longitude) {
+              setLat(ipData.latitude);
+              setLng(ipData.longitude);
+              setGpsError('');
+              setLocating(false);
+              fetchGIS(ipData.latitude, ipData.longitude);
+              return;
+            }
+          }
+        } catch {
+          // IP fallback offline
+        }
+
+        // Fallback to Kerala State capital (Trivandrum) instead of Puthencruz
+        const fallbackLat = 8.5241;
+        const fallbackLng = 76.9366;
         setLat(fallbackLat);
         setLng(fallbackLng);
-        setGpsError('GPS permission denied or timeout — using detected device area');
+        setGpsError('GPS permission denied — please allow location access in your browser');
         setLocating(false);
         fetchGIS(fallbackLat, fallbackLng);
       },
