@@ -25,7 +25,7 @@ Start-Sleep -Seconds 2
 
 # 3. CV Service  (http://localhost:8001)
 Write-Host "[3/4] Starting CV Service..." -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\cv-service'; pip install fastapi uvicorn pillow ultralytics -q; python -m uvicorn main:app --port 8001 --reload"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\cv-service'; pip install -r requirements.txt -q; python -m uvicorn main:app --port 8001 --reload"
 
 Start-Sleep -Seconds 2
 
