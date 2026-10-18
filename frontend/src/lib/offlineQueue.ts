@@ -135,7 +135,6 @@ export async function syncQueuedReports(
         if (submitFn) {
           await submitFn(report);
         } else {
-          // Default sync attempt to GIS service if online
           const res = await fetch('http://localhost:8003/test/add-report', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -143,6 +142,11 @@ export async function syncQueuedReports(
               issue_type: report.issueType,
               lat: report.location.latitude,
               lon: report.location.longitude,
+              road_segment_id: report.gisJurisdiction?.road?.road_segment_id,
+              road_name: report.gisJurisdiction?.road?.road_name,
+              status: report.stage || 'REPORTED',
+              stage: report.stage || 'REPORTED',
+              description: report.description,
             }),
             signal: AbortSignal.timeout(6000),
           });

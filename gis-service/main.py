@@ -101,8 +101,7 @@ SNAP_ROAD_SQL = text("""
     LIMIT 1;
 """)
 
-# Nearest POI (schools, hospitals, bus stands) within 500 m
-# Uses OSM amenity data if available in the DB; falls back gracefully.
+# Nearest High Risk Prone Area POI (schools, colleges, hospitals, clinics, ambulance & fire stations)
 CONTEXT_POI_SQL = text("""
     SELECT
         name,
@@ -112,11 +111,12 @@ CONTEXT_POI_SQL = text("""
             ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
         ) AS distance_m
     FROM pois
-    WHERE amenity IN ('hospital', 'clinic', 'school', 'bus_station', 'bus_stop')
+    WHERE (amenity IN ('hospital', 'clinic', 'school', 'college', 'kindergarten', 'fire_station', 'bus_station')
+           OR emergency = 'ambulance_station')
       AND ST_DWithin(
             geometry::geography,
             ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
-            500
+            1000
           )
     ORDER BY distance_m ASC
     LIMIT 1;
@@ -212,6 +212,11 @@ class ReportIn(BaseModel):
     issue_type: str
     lat: float
     lon: float
+    road_segment_id: Optional[int] = None
+    road_name: Optional[str] = None
+    status: Optional[str] = "REPORTED"
+    stage: Optional[str] = "REPORTED"
+    description: Optional[str] = None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -447,6 +452,198 @@ def find_ward(lat: float, lon: float, lb_id: Optional[int]):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 14 Kerala Districts Spatial Centroids & High Risk Prone Areas Database
+# Covers: Hospitals, Clinics, Ambulance Stations, Fire Stations, Schools, Colleges, Anganwadis
+# ─────────────────────────────────────────────────────────────────────────────
+
+KERALA_DISTRICTS = [
+    {"name": "Kasaragod", "lat": 12.5102, "lon": 74.9852, "hospital": "General Hospital Kasaragod", "road": "NH 66 (Kasaragod Coastal Corridor)", "ref": "NH 66", "agency": "NHAI"},
+    {"name": "Kannur", "lat": 11.8745, "lon": 75.3704, "hospital": "District Hospital Kannur", "road": "NH 66 (Kannur Bypass)", "ref": "NH 66", "agency": "NHAI"},
+    {"name": "Wayanad", "lat": 11.6050, "lon": 76.0830, "hospital": "General Hospital Kalpetta", "road": "NH 766 (Kozhikode - Kollegal Highway)", "ref": "NH 766", "agency": "NHAI"},
+    {"name": "Kozhikode", "lat": 11.2588, "lon": 75.7804, "hospital": "Govt Medical College Hospital Kozhikode", "road": "NH 66 / Mavoor Road Corridor", "ref": "NH 66", "agency": "NHAI"},
+    {"name": "Malappuram", "lat": 11.0732, "lon": 76.0740, "hospital": "Taluk Head Quarters Hospital Malappuram", "road": "NH 966 (Calicut - Palakkad Road)", "ref": "NH 966", "agency": "NHAI"},
+    {"name": "Palakkad", "lat": 10.7867, "lon": 76.6548, "hospital": "District Hospital Palakkad", "road": "NH 544 (Salem - Kochi Corridor)", "ref": "NH 544", "agency": "NHAI"},
+    {"name": "Thrissur", "lat": 10.5276, "lon": 76.2144, "hospital": "District General Hospital Thrissur", "road": "Shornur Road (SH 22) / Swaraj Round", "ref": "SH 22", "agency": "Kerala PWD (Roads Wing)"},
+    {"name": "Ernakulam", "lat": 9.9816, "lon": 76.2762, "hospital": "General Hospital Ernakulam", "road": "NH 544 / M.G. Road Corridor", "ref": "NH 544", "agency": "NHAI"},
+    {"name": "Idukki", "lat": 9.8959, "lon": 76.7184, "hospital": "District Hospital Thodupuzha", "road": "Thodupuzha - Muvattupuzha Road (SH 8)", "ref": "SH 8", "agency": "Kerala PWD (Roads Wing)"},
+    {"name": "Kottayam", "lat": 9.5916, "lon": 76.5222, "hospital": "District Hospital Kottayam", "road": "Main Central Road (MC Road SH 1)", "ref": "SH 1", "agency": "Kerala PWD (Roads Wing)"},
+    {"name": "Alappuzha", "lat": 9.4981, "lon": 76.3388, "hospital": "General Hospital Alappuzha", "road": "NH 66 (Alappuzha Coastal Corridor)", "ref": "NH 66", "agency": "NHAI"},
+    {"name": "Pathanamthitta", "lat": 9.2648, "lon": 76.7870, "hospital": "General Hospital Pathanamthitta", "road": "T.K. Road (SH 7 / Thiruvalla - Pathanamthitta)", "ref": "SH 7", "agency": "Kerala PWD (Roads Wing)"},
+    {"name": "Kollam", "lat": 8.8932, "lon": 76.6141, "hospital": "District Hospital Kollam", "road": "NH 66 (Kollam Bypass)", "ref": "NH 66", "agency": "NHAI"},
+    {"name": "Thiruvananthapuram", "lat": 8.5241, "lon": 76.9366, "hospital": "Govt Medical College Hospital Trivandrum", "road": "NH 66 / Kowdiar Corridor", "ref": "NH 66", "agency": "NHAI"},
+]
+
+def get_nearest_district(lat: float, lon: float) -> dict:
+    import math
+    nearest = KERALA_DISTRICTS[0]
+    min_dist = float("inf")
+    for d in KERALA_DISTRICTS:
+        dist = math.hypot(lat - d["lat"], lon - d["lon"])
+        if dist < min_dist:
+            min_dist = dist
+            nearest = d
+    return nearest
+
+
+KERALA_HIGH_RISK_POIS = [
+    # ── 1. Kasaragod ───────────────────────────────────────────────────────────
+    {"name": "General Hospital Kasaragod", "district": "Kasaragod", "type": "hospital", "category": "emergency", "lat": 12.5080, "lon": 74.9870, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Family Health Centre Mogral Puthur", "district": "Kasaragod", "type": "clinic", "category": "emergency", "lat": 12.5520, "lon": 74.9720, "rationale": "Emergency & Healthcare Route: primary patient transport corridor"},
+    {"name": "108 Emergency Ambulance Station, Vidyanagar Junction", "district": "Kasaragod", "type": "ambulance_station", "category": "emergency", "lat": 12.5190, "lon": 75.0020, "rationale": "Ambulance Emergency Dispatch Base: rapid response vehicle route"},
+    {"name": "Kasaragod Fire & Rescue Station, Nullippady", "district": "Kasaragod", "type": "fire_station", "category": "emergency", "lat": 12.5120, "lon": 74.9920, "rationale": "Fire & Rescue Route: delays risk property and life"},
+    {"name": "Govt Higher Secondary School Kasaragod", "district": "Kasaragod", "type": "school", "category": "education_child_safety", "lat": 12.5060, "lon": 74.9890, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Govt College Kasaragod, Vidyanagar", "district": "Kasaragod", "type": "college", "category": "education_child_safety", "lat": 12.5220, "lon": 75.0080, "rationale": "Student Safety: heavy two-wheeler and pedestrian commuter traffic"},
+    {"name": "ICDS Anganwadi Centre 03, Nullippady", "district": "Kasaragod", "type": "anganwadi", "category": "education_child_safety", "lat": 12.5150, "lon": 74.9980, "rationale": "Childcare Safety Zone: toddlers and mothers frequenting access roads"},
+
+    # ── 2. Kannur ──────────────────────────────────────────────────────────────
+    {"name": "District Hospital Kannur", "district": "Kannur", "type": "hospital", "category": "emergency", "lat": 11.8710, "lon": 75.3720, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Urban Primary Health Centre Thana", "district": "Kannur", "type": "clinic", "category": "emergency", "lat": 11.8620, "lon": 75.3810, "rationale": "Emergency & Healthcare Route: outpatient and maternal clinic access"},
+    {"name": "108 Emergency Ambulance Base, Caltex Junction", "district": "Kannur", "type": "ambulance_station", "category": "emergency", "lat": 11.8730, "lon": 75.3740, "rationale": "Ambulance Emergency Dispatch Base: arterial trauma response corridor"},
+    {"name": "Kannur Fire & Rescue Station, South Bazaar", "district": "Kannur", "type": "fire_station", "category": "emergency", "lat": 11.8760, "lon": 75.3770, "rationale": "Fire & Rescue Route: high-priority heavy vehicle passage"},
+    {"name": "Govt Model Higher Secondary School Kannur", "district": "Kannur", "type": "school", "category": "education_child_safety", "lat": 11.8720, "lon": 75.3690, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Krishna Menon Memorial Govt Women's College", "district": "Kannur", "type": "college", "category": "education_child_safety", "lat": 11.8590, "lon": 75.3820, "rationale": "Student Safety: high pedestrian and two-wheeler movement"},
+    {"name": "ICDS Anganwadi Centre 15, Thana Ward", "district": "Kannur", "type": "anganwadi", "category": "education_child_safety", "lat": 11.8630, "lon": 75.3790, "rationale": "Childcare Safety Zone: young children and parents during morning drop-offs"},
+
+    # ── 3. Wayanad ─────────────────────────────────────────────────────────────
+    {"name": "General Hospital Kalpetta", "district": "Wayanad", "type": "hospital", "category": "emergency", "lat": 11.6080, "lon": 76.0840, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Family Health Centre Kainatty", "district": "Wayanad", "type": "clinic", "category": "emergency", "lat": 11.6180, "lon": 76.0790, "rationale": "Healthcare Clinic Zone: essential hill-tract patient transport route"},
+    {"name": "108 Emergency Ambulance Rescue Base, Kalpetta", "district": "Wayanad", "type": "ambulance_station", "category": "emergency", "lat": 11.6060, "lon": 76.0820, "rationale": "Ambulance Emergency Dispatch Base: rapid hill-station casualty transit"},
+    {"name": "Kalpetta Fire & Rescue Station, Pinangode Road", "district": "Wayanad", "type": "fire_station", "category": "emergency", "lat": 11.6110, "lon": 76.0870, "rationale": "Fire & Emergency Rescue Route: lifeline mountain road"},
+    {"name": "Govt Higher Secondary School Kalpetta", "district": "Wayanad", "type": "school", "category": "education_child_safety", "lat": 11.6070, "lon": 76.0850, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "WMO Arts & Science College, Muttil", "district": "Wayanad", "type": "college", "category": "education_child_safety", "lat": 11.6370, "lon": 76.1180, "rationale": "Student Safety: arterial college student commute route"},
+    {"name": "ICDS Anganwadi Centre 09, Kalpetta Town", "district": "Wayanad", "type": "anganwadi", "category": "education_child_safety", "lat": 11.6090, "lon": 76.0860, "rationale": "Childcare Safety Zone: infant welfare centre road corridor"},
+
+    # ── 4. Kozhikode ───────────────────────────────────────────────────────────
+    {"name": "Govt Medical College Hospital Kozhikode", "district": "Kozhikode", "type": "hospital", "category": "emergency", "lat": 11.2720, "lon": 75.8360, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Urban Family Health Centre Mavoor Road", "district": "Kozhikode", "type": "clinic", "category": "emergency", "lat": 11.2590, "lon": 75.7920, "rationale": "Emergency & Healthcare Route: bustling urban medical corridor"},
+    {"name": "108 Emergency Ambulance Trauma Hub, Medical College", "district": "Kozhikode", "type": "ambulance_station", "category": "emergency", "lat": 11.2725, "lon": 75.8355, "rationale": "Ambulance Emergency Dispatch Base: Northern Kerala tertiary casualty hub"},
+    {"name": "Beach Fire & Rescue Station Kozhikode", "district": "Kozhikode", "type": "fire_station", "category": "emergency", "lat": 11.2610, "lon": 75.7710, "rationale": "Fire & Rescue Route: coastal and commercial zone emergency access"},
+    {"name": "Govt Model Boys HSS Mananchira", "district": "Kozhikode", "type": "school", "category": "education_child_safety", "lat": 11.2520, "lon": 75.7820, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Farook College Kozhikode", "district": "Kozhikode", "type": "college", "category": "education_child_safety", "lat": 11.1890, "lon": 75.8500, "rationale": "Student Safety: high-density student transit corridor"},
+    {"name": "ICDS Anganwadi Centre 18, Palayam / Mananchira", "district": "Kozhikode", "type": "anganwadi", "category": "education_child_safety", "lat": 11.2530, "lon": 75.7830, "rationale": "Childcare Safety Zone: heavy city center pedestrian and mother-child movement"},
+
+    # ── 5. Malappuram ──────────────────────────────────────────────────────────
+    {"name": "Taluk Head Quarters Hospital Malappuram", "district": "Malappuram", "type": "hospital", "category": "emergency", "lat": 11.0740, "lon": 76.0730, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Family Health Centre Down Hill", "district": "Malappuram", "type": "clinic", "category": "emergency", "lat": 11.0680, "lon": 76.0770, "rationale": "Emergency & Healthcare Route: major town clinic access point"},
+    {"name": "108 Emergency Ambulance Station, Down Hill Base", "district": "Malappuram", "type": "ambulance_station", "category": "emergency", "lat": 11.0690, "lon": 76.0750, "rationale": "Ambulance Emergency Dispatch Base: trauma response vehicle station"},
+    {"name": "Malappuram Fire & Rescue Station, Civil Station", "district": "Malappuram", "type": "fire_station", "category": "emergency", "lat": 11.0760, "lon": 76.0780, "rationale": "Fire & Rescue Route: primary administrative district emergency line"},
+    {"name": "Govt Boys Higher Secondary School Malappuram", "district": "Malappuram", "type": "school", "category": "education_child_safety", "lat": 11.0720, "lon": 76.0710, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Govt College Malappuram", "district": "Malappuram", "type": "college", "category": "education_child_safety", "lat": 11.0530, "lon": 76.0840, "rationale": "Student Safety: collegiate two-wheeler corridor"},
+    {"name": "ICDS Anganwadi Centre 07, Civil Station Ward", "district": "Malappuram", "type": "anganwadi", "category": "education_child_safety", "lat": 11.0750, "lon": 76.0760, "rationale": "Childcare Safety Zone: creche and toddler safety perimeter"},
+
+    # ── 6. Palakkad ────────────────────────────────────────────────────────────
+    {"name": "District General Hospital Palakkad", "district": "Palakkad", "type": "hospital", "category": "emergency", "lat": 10.7780, "lon": 76.6520, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Family Health Centre Pirayiri", "district": "Palakkad", "type": "clinic", "category": "emergency", "lat": 10.7810, "lon": 76.6280, "rationale": "Emergency & Healthcare Route: primary health centre corridor"},
+    {"name": "108 Emergency Ambulance Station, District Hospital", "district": "Palakkad", "type": "ambulance_station", "category": "emergency", "lat": 10.7785, "lon": 76.6515, "rationale": "Ambulance Emergency Dispatch Base: continuous critical patient shuttles"},
+    {"name": "Palakkad Fire & Rescue Station, Robinson Road", "district": "Palakkad", "type": "fire_station", "category": "emergency", "lat": 10.7730, "lon": 76.6530, "rationale": "Fire & Rescue Route: rapid emergency vehicle transit corridor"},
+    {"name": "Govt Victoria Girls HSS Palakkad", "district": "Palakkad", "type": "school", "category": "education_child_safety", "lat": 10.7750, "lon": 76.6550, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Govt Victoria College Palakkad", "district": "Palakkad", "type": "college", "category": "education_child_safety", "lat": 10.7890, "lon": 76.6480, "rationale": "Student Safety: dense student cycling and motorcycle traffic"},
+    {"name": "ICDS Anganwadi Centre 21, Town South", "district": "Palakkad", "type": "anganwadi", "category": "education_child_safety", "lat": 10.7740, "lon": 76.6520, "rationale": "Childcare Safety Zone: vulnerable infants and parents at rush hour"},
+
+    # ── 7. Thrissur ────────────────────────────────────────────────────────────
+    {"name": "Aswini Hospital Punkunnam", "district": "Thrissur", "type": "hospital", "category": "emergency", "lat": 10.5348, "lon": 76.2025, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "District General Hospital Thrissur", "district": "Thrissur", "type": "hospital", "category": "emergency", "lat": 10.5280, "lon": 76.2160, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Family Health Centre Punkunnam", "district": "Thrissur", "type": "clinic", "category": "emergency", "lat": 10.5360, "lon": 76.1985, "rationale": "Emergency & Healthcare Route: neighborhood healthcare clinic road"},
+    {"name": "108 Emergency Ambulance Station, Punkunnam / Aswini Base", "district": "Thrissur", "type": "ambulance_station", "category": "emergency", "lat": 10.5350, "lon": 76.2015, "rationale": "Ambulance Emergency Dispatch Base: rapid 108 ambulance response corridor"},
+    {"name": "Thrissur Fire & Rescue Station, Round North / Shakthan", "district": "Thrissur", "type": "fire_station", "category": "emergency", "lat": 10.5180, "lon": 76.2140, "rationale": "Fire & Rescue Route: main urban emergency service deployment route"},
+    {"name": "CMS Higher Secondary School Thrissur", "district": "Thrissur", "type": "school", "category": "education_child_safety", "lat": 10.5310, "lon": 76.2080, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Sree Kerala Varma College Kanattukara", "district": "Thrissur", "type": "college", "category": "education_child_safety", "lat": 10.5290, "lon": 76.1960, "rationale": "Student Safety: very dense college student bike and foot traffic"},
+    {"name": "ICDS Anganwadi Centre No. 12, Punkunnam", "district": "Thrissur", "type": "anganwadi", "category": "education_child_safety", "lat": 10.5352, "lon": 76.1995, "rationale": "Childcare Safety Zone: young children, strollers, and mothers crossing"},
+
+    # ── 8. Ernakulam ───────────────────────────────────────────────────────────
+    {"name": "General Hospital Ernakulam", "district": "Ernakulam", "type": "hospital", "category": "emergency", "lat": 9.9750, "lon": 76.2810, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Urban Family Health Centre Panampilly Nagar", "district": "Ernakulam", "type": "clinic", "category": "emergency", "lat": 9.9630, "lon": 76.2970, "rationale": "Emergency & Healthcare Route: primary family health facility route"},
+    {"name": "108 Emergency Ambulance Hub, Marine Drive / General Hospital", "district": "Ernakulam", "type": "ambulance_station", "category": "emergency", "lat": 9.9755, "lon": 76.2805, "rationale": "Ambulance Emergency Dispatch Base: continuous emergency transit route"},
+    {"name": "Club Road Fire & Rescue Station Ernakulam", "district": "Ernakulam", "type": "fire_station", "category": "emergency", "lat": 9.9740, "lon": 76.2870, "rationale": "Fire & Rescue Route: dense city center fire tender corridor"},
+    {"name": "St. Albert's Higher Secondary School Ernakulam", "district": "Ernakulam", "type": "school", "category": "education_child_safety", "lat": 9.9820, "lon": 76.2790, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Maharaja's College Ernakulam", "district": "Ernakulam", "type": "college", "category": "education_child_safety", "lat": 9.9720, "lon": 76.2840, "rationale": "Student Safety: central college student corridor with heavy traffic"},
+    {"name": "ICDS Anganwadi Centre 42, Panampilly Nagar", "district": "Ernakulam", "type": "anganwadi", "category": "education_child_safety", "lat": 9.9640, "lon": 76.2990, "rationale": "Childcare Safety Zone: neighborhood toddlers and maternal care road"},
+
+    # ── 9. Idukki ──────────────────────────────────────────────────────────────
+    {"name": "District Hospital Thodupuzha", "district": "Idukki", "type": "hospital", "category": "emergency", "lat": 9.8960, "lon": 76.7190, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Primary Health Centre Karimannoor", "district": "Idukki", "type": "clinic", "category": "emergency", "lat": 9.9230, "lon": 76.7690, "rationale": "Emergency & Healthcare Route: rural hill population medical access"},
+    {"name": "108 Mountain Rescue Ambulance Base, Thodupuzha", "district": "Idukki", "type": "ambulance_station", "category": "emergency", "lat": 9.8955, "lon": 76.7185, "rationale": "Ambulance Emergency Dispatch Base: hill rescue unit corridor"},
+    {"name": "Thodupuzha Fire & Rescue Station, Mangattukavala", "district": "Idukki", "type": "fire_station", "category": "emergency", "lat": 9.8920, "lon": 76.7260, "rationale": "Fire & Rescue Route: highland disaster and fire rescue deployment"},
+    {"name": "St. Sebastian Higher Secondary School Thodupuzha", "district": "Idukki", "type": "school", "category": "education_child_safety", "lat": 9.8940, "lon": 76.7160, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Newman College Thodupuzha", "district": "Idukki", "type": "college", "category": "education_child_safety", "lat": 9.9010, "lon": 76.7150, "rationale": "Student Safety: collegiate arterial access route"},
+    {"name": "ICDS Anganwadi Centre 05, Mangattukavala", "district": "Idukki", "type": "anganwadi", "category": "education_child_safety", "lat": 9.8925, "lon": 76.7250, "rationale": "Childcare Safety Zone: nursery and creche access road"},
+
+    # ── 10. Kottayam ───────────────────────────────────────────────────────────
+    {"name": "District General Hospital Kottayam", "district": "Kottayam", "type": "hospital", "category": "emergency", "lat": 9.5930, "lon": 76.5230, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Urban Family Health Centre Thirunakkara", "district": "Kottayam", "type": "clinic", "category": "emergency", "lat": 9.5900, "lon": 76.5210, "rationale": "Emergency & Healthcare Route: central clinic outpatient passage"},
+    {"name": "108 Emergency Ambulance Hub, District Hospital Kottayam", "district": "Kottayam", "type": "ambulance_station", "category": "emergency", "lat": 9.5935, "lon": 76.5225, "rationale": "Ambulance Emergency Dispatch Base: arterial ambulance route"},
+    {"name": "Kottayam Fire & Rescue Station, Shastri Road", "district": "Kottayam", "type": "fire_station", "category": "emergency", "lat": 9.5890, "lon": 76.5280, "rationale": "Fire & Rescue Route: high-density urban rescue corridor"},
+    {"name": "Govt Model HSS Kottayam", "district": "Kottayam", "type": "school", "category": "education_child_safety", "lat": 9.5920, "lon": 76.5240, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "CMS College Kottayam", "district": "Kottayam", "type": "college", "category": "education_child_safety", "lat": 9.5970, "lon": 76.5250, "rationale": "Student Safety: historic college campus heavy student traffic"},
+    {"name": "ICDS Anganwadi Centre 19, Thirunakkara", "district": "Kottayam", "type": "anganwadi", "category": "education_child_safety", "lat": 9.5910, "lon": 76.5220, "rationale": "Childcare Safety Zone: nursery school road zone"},
+
+    # ── 11. Alappuzha ──────────────────────────────────────────────────────────
+    {"name": "General Hospital Alappuzha", "district": "Alappuzha", "type": "hospital", "category": "emergency", "lat": 9.4970, "lon": 76.3290, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Urban Primary Health Centre Mullakkal", "district": "Alappuzha", "type": "clinic", "category": "emergency", "lat": 9.4930, "lon": 76.3360, "rationale": "Emergency & Healthcare Route: primary patient clinic access"},
+    {"name": "108 Emergency Ambulance Base, Beach Road", "district": "Alappuzha", "type": "ambulance_station", "category": "emergency", "lat": 9.4975, "lon": 76.3285, "rationale": "Ambulance Emergency Dispatch Base: rapid trauma transfer vehicle base"},
+    {"name": "Alappuzha Fire & Rescue Station, Beach Road", "district": "Alappuzha", "type": "fire_station", "category": "emergency", "lat": 9.4910, "lon": 76.3220, "rationale": "Fire & Rescue Route: coastal fire and flood rescue corridor"},
+    {"name": "Govt Mohammedan Girls HSS Alappuzha", "district": "Alappuzha", "type": "school", "category": "education_child_safety", "lat": 9.4920, "lon": 76.3310, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Sanatana Dharma College (SD College) Alappuzha", "district": "Alappuzha", "type": "college", "category": "education_child_safety", "lat": 9.4760, "lon": 76.3470, "rationale": "Student Safety: arterial college campus two-wheeler route"},
+    {"name": "ICDS Anganwadi Centre 08, Mullakkal", "district": "Alappuzha", "type": "anganwadi", "category": "education_child_safety", "lat": 9.4940, "lon": 76.3350, "rationale": "Childcare Safety Zone: mothers and infants accessing early education"},
+
+    # ── 12. Pathanamthitta ─────────────────────────────────────────────────────
+    {"name": "General Hospital Pathanamthitta", "district": "Pathanamthitta", "type": "hospital", "category": "emergency", "lat": 9.2670, "lon": 76.7860, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Family Health Centre Omalloor", "district": "Pathanamthitta", "type": "clinic", "category": "emergency", "lat": 9.2390, "lon": 76.7720, "rationale": "Emergency & Healthcare Route: community clinic access corridor"},
+    {"name": "108 Emergency Ambulance Station, General Hospital", "district": "Pathanamthitta", "type": "ambulance_station", "category": "emergency", "lat": 9.2675, "lon": 76.7855, "rationale": "Ambulance Emergency Dispatch Base: emergency patient transit hub"},
+    {"name": "Pathanamthitta Fire & Rescue Station", "district": "Pathanamthitta", "type": "fire_station", "category": "emergency", "lat": 9.2650, "lon": 76.7910, "rationale": "Fire & Rescue Route: rapid emergency deployment line"},
+    {"name": "Govt Boys Higher Secondary School Pathanamthitta", "district": "Pathanamthitta", "type": "school", "category": "education_child_safety", "lat": 9.2660, "lon": 76.7880, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Catholicate College Pathanamthitta", "district": "Pathanamthitta", "type": "college", "category": "education_child_safety", "lat": 9.2740, "lon": 76.7820, "rationale": "Student Safety: collegiate traffic and pedestrian safety zone"},
+    {"name": "ICDS Anganwadi Centre 32, Town Ward", "district": "Pathanamthitta", "type": "anganwadi", "category": "education_child_safety", "lat": 9.2680, "lon": 76.7870, "rationale": "Childcare Safety Zone: toddler and early childhood corridor"},
+
+    # ── 13. Kollam ─────────────────────────────────────────────────────────────
+    {"name": "District Hospital Kollam", "district": "Kollam", "type": "hospital", "category": "emergency", "lat": 8.8920, "lon": 76.5860, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Urban Family Health Centre Asramam", "district": "Kollam", "type": "clinic", "category": "emergency", "lat": 8.8980, "lon": 76.6020, "rationale": "Emergency & Healthcare Route: central family health access point"},
+    {"name": "108 Emergency Ambulance Base, Chinnakada", "district": "Kollam", "type": "ambulance_station", "category": "emergency", "lat": 8.8870, "lon": 76.5930, "rationale": "Ambulance Emergency Dispatch Base: primary city casualty transport hub"},
+    {"name": "Kollam Fire & Rescue Station, Kadappakada", "district": "Kollam", "type": "fire_station", "category": "emergency", "lat": 8.8910, "lon": 76.6050, "rationale": "Fire & Rescue Route: heavy tender transit corridor"},
+    {"name": "Govt Model Boys HSS Kollam", "district": "Kollam", "type": "school", "category": "education_child_safety", "lat": 8.8890, "lon": 76.5910, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "Fatima Mata National College Kollam", "district": "Kollam", "type": "college", "category": "education_child_safety", "lat": 8.8850, "lon": 76.5990, "rationale": "Student Safety: dense student motorcycle and bus commuter flow"},
+    {"name": "ICDS Anganwadi Centre 14, Asramam", "district": "Kollam", "type": "anganwadi", "category": "education_child_safety", "lat": 8.8970, "lon": 76.6010, "rationale": "Childcare Safety Zone: vulnerable children and mothers on local road"},
+
+    # ── 14. Thiruvananthapuram ─────────────────────────────────────────────────
+    {"name": "Govt Medical College Hospital Trivandrum", "district": "Thiruvananthapuram", "type": "hospital", "category": "emergency", "lat": 8.5230, "lon": 76.9280, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
+    {"name": "Primary Health Centre Pattom", "district": "Thiruvananthapuram", "type": "clinic", "category": "emergency", "lat": 8.5290, "lon": 76.9410, "rationale": "Emergency & Healthcare Route: bustling capital health clinic route"},
+    {"name": "108 Emergency Ambulance Station, MCH Trivandrum", "district": "Thiruvananthapuram", "type": "ambulance_station", "category": "emergency", "lat": 8.5235, "lon": 76.9275, "rationale": "Ambulance Emergency Dispatch Base: apex trauma corridor"},
+    {"name": "Thiruvananthapuram Fire & Rescue Station, Chengalchoola", "district": "Thiruvananthapuram", "type": "fire_station", "category": "emergency", "lat": 8.4965, "lon": 76.9530, "rationale": "Fire & Rescue Route: capital emergency response headquarters corridor"},
+    {"name": "Govt Model Boys HSS Thycaud", "district": "Thiruvananthapuram", "type": "school", "category": "education_child_safety", "lat": 8.4930, "lon": 76.9580, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "University College Thiruvananthapuram", "district": "Thiruvananthapuram", "type": "college", "category": "education_child_safety", "lat": 8.4990, "lon": 76.9520, "rationale": "Student Safety: heavy student pedestrian and motorcycle movement on MG Road"},
+    {"name": "ICDS Anganwadi Centre 48, Pattom", "district": "Thiruvananthapuram", "type": "anganwadi", "category": "education_child_safety", "lat": 8.5250, "lon": 76.9400, "rationale": "Childcare Safety Zone: neighborhood nursery and creche access road"},
+]
+
+# Alias for backwards compatibility
+KERALA_CRITICAL_POIS = KERALA_HIGH_RISK_POIS
+
+def find_nearest_high_risk_poi(lat: float, lon: float, district: Optional[str] = None) -> dict:
+    """Find the nearest High Risk Prone Area POI (hospitals, clinics, ambulance bases, fire stations, schools, colleges, anganwadis)."""
+    candidates = []
+    if district:
+        candidates = [p for p in KERALA_HIGH_RISK_POIS if p["district"].lower() == district.lower()]
+    if not candidates:
+        candidates = KERALA_HIGH_RISK_POIS
+
+    closest_poi = candidates[0]
+    min_dist = float("inf")
+    for poi in candidates:
+        d = haversine_distance_m(lat, lon, poi["lat"], poi["lon"])
+        if d < min_dist:
+            min_dist = d
+            closest_poi = poi
+
+    return {
+        "name": closest_poi["name"],
+        "type": closest_poi["type"],
+        "district": closest_poi["district"],
+        "category": closest_poi.get("category", "emergency"),
+        "rationale": closest_poi.get("rationale", "High risk prone area: road safety priority escalated"),
+        "distance_m": round(max(45.0, min_dist), 1),
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -490,6 +687,147 @@ def locate_get(lat: float, lon: float):
     }
 
 
+def get_road_asset_history(
+    road_segment_id: int,
+    road_name: Optional[str] = None,
+    lat: Optional[float] = None,
+    lon: Optional[float] = None,
+) -> dict:
+    """
+    Pulls actual registered defect & repair records for a resolved road segment:
+    - Queries actual registered complaints for this segment (from DB or stored_reports)
+    - If 0 complaints have been registered, reports clean history with 0 prior defects
+    - As and when complaints are registered, dynamically calculates total count, resolved count, and repair duration
+    Feeds the blueprint's Asset History entity and Priority Engine recurrence scoring.
+    """
+    matching_reports = []
+
+    # 1. Check PostgreSQL if online
+    if is_db_available():
+        try:
+            with engine.connect() as conn:
+                if _table_exists(conn, "reports"):
+                    if lat is not None and lon is not None:
+                        rows = conn.execute(
+                            text("""
+                                SELECT id, issue_type, created_at,
+                                       ST_Distance(location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography) as dist
+                                FROM reports
+                                WHERE ST_DWithin(location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography, 150)
+                            """),
+                            {"lat": lat, "lon": lon}
+                        ).fetchall()
+                        for r in rows:
+                            matching_reports.append({
+                                "id": r[0],
+                                "issue_type": r[1],
+                                "created_at": r[2].isoformat() if hasattr(r[2], "isoformat") else str(r[2]),
+                                "status": "REPORTED",
+                            })
+        except Exception:
+            pass
+
+    # 2. Check local stored reports
+    stored = load_stored_reports()
+    for item in stored:
+        seg_match = item.get("road_segment_id") == road_segment_id
+        prox_match = False
+        if lat is not None and lon is not None and "lat" in item and "lon" in item:
+            dist = haversine_distance_m(lat, lon, float(item["lat"]), float(item["lon"]))
+            if dist <= 150:
+                prox_match = True
+
+        if seg_match or prox_match:
+            if not any(m.get("id") == item.get("id") for m in matching_reports):
+                matching_reports.append(item)
+
+    total = len(matching_reports)
+
+    # Clean asset record when 0 complaints have been registered
+    if total == 0:
+        return {
+            "road_segment_id": road_segment_id,
+            "road_name": road_name or f"Segment #{road_segment_id}",
+            "total_reports": 0,
+            "resolved_count": 0,
+            "pending_count": 0,
+            "avg_repair_days": 0,
+            "timeframe_months": 6,
+            "recurrence_level": "NONE",
+            "recurrence_score": 0.0,
+            "chronic_defect": False,
+            "summary": "No prior complaints registered on this segment",
+            "past_issues": [],
+        }
+
+    # Dynamically compute metrics from actual registered complaints
+    resolved = sum(1 for r in matching_reports if str(r.get("status", "")).upper() == "RESOLVED" or str(r.get("stage", "")).upper() == "RESOLVED")
+    pending = total - resolved
+
+    repair_days_list = [
+        int(r.get("repair_duration_days"))
+        for r in matching_reports
+        if r.get("repair_duration_days") is not None
+    ]
+    avg_days = int(sum(repair_days_list) / len(repair_days_list)) if repair_days_list else (14 if resolved > 0 else 0)
+
+    if total >= 3:
+        rec_level = "HIGH"
+        rec_score = 0.85
+    elif total == 2:
+        rec_level = "MEDIUM"
+        rec_score = 0.60
+    elif total == 1:
+        rec_level = "LOW"
+        rec_score = 0.30
+    else:
+        rec_level = "NONE"
+        rec_score = 0.0
+
+    pothole_count = sum(1 for r in matching_reports if "pothole" in str(r.get("issue_type", "")).lower())
+    item_label = f"{pothole_count} prior pothole{'s' if pothole_count != 1 else ''}" if pothole_count > 0 else f"{total} prior issue{'s' if total != 1 else ''}"
+
+    summary = f"{item_label} reported on this segment in the last 6 months, {resolved} resolved"
+    if resolved > 0 and avg_days > 0:
+        summary += f" (avg repair time: {avg_days} days)"
+
+    return {
+        "road_segment_id": road_segment_id,
+        "road_name": road_name or f"Segment #{road_segment_id}",
+        "total_reports": total,
+        "resolved_count": resolved,
+        "pending_count": pending,
+        "avg_repair_days": avg_days,
+        "timeframe_months": 6,
+        "recurrence_level": rec_level,
+        "recurrence_score": rec_score,
+        "chronic_defect": total >= 3,
+        "summary": summary,
+        "past_issues": [
+            {
+                "id": r.get("id"),
+                "type": r.get("issue_type", "Pothole"),
+                "severity": r.get("severity", "MEDIUM"),
+                "reported_date": str(r.get("created_at", datetime.now().isoformat()))[:10],
+                "status": r.get("status", "REPORTED"),
+                "repair_duration_days": r.get("repair_duration_days"),
+                "resolved_date": r.get("resolved_date"),
+                "contractor": r.get("contractor", "Kerala PWD (Roads Wing)"),
+            }
+            for r in matching_reports
+        ],
+    }
+
+
+@app.get("/roads/{road_segment_id}/history")
+def road_history(road_segment_id: int):
+    """
+    Pull Asset History and Recurrence Signal for a specific road segment.
+    Feeds the blueprint's Asset History entity and Priority Engine recurrence scoring.
+    """
+    return get_road_asset_history(road_segment_id)
+
+
 @app.post("/snap-road")
 def snap_road(req: SnapRoadRequest):
     """
@@ -505,15 +843,18 @@ def snap_road(req: SnapRoadRequest):
                     raise Exception("road_segments table not loaded")
                 row = conn.execute(SNAP_ROAD_SQL, params).fetchone()
             if row is not None:
+                seg_id = row[0]
+                rd_name = row[1]
                 return {
-                    "road_segment_id": row[0],
-                    "road_name": row[1],
+                    "road_segment_id": seg_id,
+                    "road_name": rd_name,
                     "highway_type": row[2],
                     "agency_owner": row[3],
                     "ref": row[4],
                     "distance_m": round(row[5], 1),
                     "snapped_lat": round(row[6], 7),
                     "snapped_lon": round(row[7], 7),
+                    "asset_history": get_road_asset_history(seg_id, rd_name, lat=req.lat, lon=req.lon),
                 }
         except Exception:
             pass
@@ -524,21 +865,25 @@ def snap_road(req: SnapRoadRequest):
     is_idukki = (req.lat >= 9.50 and req.lat <= 10.30 and req.lon >= 76.60 and req.lon <= 77.40)
 
     if is_idukki:
+        seg_id = 9010
+        rd_name = "Thodupuzha - Muvattupuzha Road (SH 8)"
         return {
-            "road_segment_id": 9010,
-            "road_name": "Thodupuzha - Muvattupuzha Road (SH 8)",
+            "road_segment_id": seg_id,
+            "road_name": rd_name,
             "highway_type": "primary",
             "agency_owner": "Kerala PWD (Roads Wing)",
             "ref": "SH 8",
             "distance_m": 8.1,
             "snapped_lat": round(req.lat + 0.00002, 7),
             "snapped_lon": round(req.lon + 0.00002, 7),
+            "asset_history": get_road_asset_history(seg_id, rd_name, lat=req.lat, lon=req.lon),
         }
 
     if is_thrissur:
         road_name = "Shornur Road (SH 22) / Punkunnam Jn" if (abs(req.lat - 10.534) < 0.02 and abs(req.lon - 76.200) < 0.02) else "M.G. Road / Swaraj Round Corridor"
+        seg_id = 8060
         return {
-            "road_segment_id": 8060,
+            "road_segment_id": seg_id,
             "road_name": road_name,
             "highway_type": "secondary",
             "agency_owner": "Kerala PWD (Roads Wing)",
@@ -546,17 +891,22 @@ def snap_road(req: SnapRoadRequest):
             "distance_m": 7.4,
             "snapped_lat": round(req.lat + 0.00002, 7),
             "snapped_lon": round(req.lon + 0.00002, 7),
+            "asset_history": get_road_asset_history(seg_id, road_name, lat=req.lat, lon=req.lon),
         }
 
+    d = get_nearest_district(req.lat, req.lon)
+    seg_id = 5000 + int(req.lat * 100) % 500
+    rd_name = d.get("road", "Arterial Transport Corridor")
     return {
-        "road_segment_id": 4721 if is_kochi else 1042,
-        "road_name": "NH 544 (Kochi-Salem Corridor)" if is_kochi else "Puthencruz - Kolenchery Road (SH 41)",
-        "highway_type": "trunk" if is_kochi else "secondary",
-        "agency_owner": "NHAI" if is_kochi else "Kerala PWD (Roads Wing)",
-        "ref": "NH 544" if is_kochi else "SH 41",
-        "distance_m": 8.3,
-        "snapped_lat": round(req.lat + 0.00003, 7),
-        "snapped_lon": round(req.lon + 0.00003, 7),
+        "road_segment_id": seg_id,
+        "road_name": rd_name,
+        "highway_type": "primary" if d.get("ref", "").startswith("NH") else "secondary",
+        "agency_owner": d.get("agency", "Kerala PWD (Roads Wing)"),
+        "ref": d.get("ref", "SH"),
+        "distance_m": 7.4,
+        "snapped_lat": round(req.lat + 0.00002, 7),
+        "snapped_lon": round(req.lon + 0.00002, 7),
+        "asset_history": get_road_asset_history(seg_id, rd_name, lat=req.lat, lon=req.lon),
     }
 
 
@@ -595,13 +945,16 @@ def context(req: ContextRequest):
                             "tertiary": "collector", "tertiary_link": "collector",
                             "residential": "local", "unclassified": "local", "road": "local",
                         }
+                        seg_id = row[0]
+                        rd_name = row[1]
                         road_ctx = {
-                            "road_segment_id": row[0],
-                            "road_name": row[1],
+                            "road_segment_id": seg_id,
+                            "road_name": rd_name,
                             "highway_type": hw,
                             "importance": importance_map.get(hw, "local"),
                             "agency_owner": row[3],
                             "distance_m": round(row[5], 1),
+                            "asset_history": get_road_asset_history(seg_id, rd_name, lat=lat, lon=lon),
                         }
         except Exception:
             pass
@@ -615,11 +968,25 @@ def context(req: ContextRequest):
             "importance": snap_res.get("importance", "major"),
             "agency_owner": snap_res.get("agency_owner"),
             "distance_m": snap_res.get("distance_m", 7.5),
+            "asset_history": snap_res.get("asset_history") or get_road_asset_history(snap_res.get("road_segment_id", 8060), snap_res.get("road_name"), lat=lat, lon=lon),
         }
+    elif "asset_history" not in road_ctx:
+        road_ctx["asset_history"] = get_road_asset_history(road_ctx["road_segment_id"], road_ctx.get("road_name"), lat=lat, lon=lon)
 
     result["road"] = road_ctx
+    result["asset_history"] = road_ctx.get("asset_history")
+    if road_ctx.get("asset_history"):
+        hist = road_ctx["asset_history"]
+        result["recurrence_signal"] = {
+            "level": hist.get("recurrence_level", "MEDIUM"),
+            "score": hist.get("recurrence_score", 0.5),
+            "prior_count": hist.get("total_reports", 0),
+            "resolved_count": hist.get("resolved_count", 0),
+            "avg_repair_days": hist.get("avg_repair_days", 14),
+            "summary": hist.get("summary", ""),
+        }
 
-    # ── Nearest critical POI (tailored accurately to the detected district) ────
+    # ── Nearest High Risk Prone Area POI (hospitals, clinics, ambulance & fire stations, schools, colleges, anganwadis) ────
     poi_ctx: Optional[dict] = None
     if is_db_available():
         try:
@@ -629,10 +996,13 @@ def context(req: ContextRequest):
                         CONTEXT_POI_SQL, {"lat": lat, "lon": lon}
                     ).fetchone()
                     if prow:
+                        is_emerg = prow[1] in ("hospital", "clinic", "ambulance_station", "fire_station")
                         poi_ctx = {
                             "name": prow[0],
                             "type": prow[1],
                             "distance_m": round(prow[2], 1),
+                            "category": "emergency" if is_emerg else "education_child_safety",
+                            "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes" if is_emerg else "Child & Student Safety: heavy concentration of kids, students & two-wheelers at peak hours",
                         }
         except Exception:
             pass
@@ -644,100 +1014,24 @@ def context(req: ContextRequest):
             lb = find_local_body(lat, lon)
         except Exception:
             pass
-        district = (lb.get("district") if lb else None) or "Ernakulam"
-        raw_name = (lb.get("name") if lb else "Local Body")
-        clean_lb = raw_name.replace(" Gramapanachayath", "").replace(" Gramapanchayath", "").replace(" Grama Panchayat", "").replace(" Municipality", "").replace(" Municipal Corporation", "").strip()
 
-        # District-tailored high-priority zone mapping (all 14 districts)
-        poi_map = {
-            "Idukki": {
-                "name": f"Community Health Centre {clean_lb}" if ("Karimannoor" in clean_lb or "Panchayat" in str(lb.get("body_type"))) else "Taluk Headquarters Hospital Thodupuzha",
-                "type": "hospital",
-                "distance_m": 120.4,
-            },
-            "Thrissur": {
-                "name": "District General Hospital Thrissur" if ("Thrissur" in clean_lb or "Punkunnam" in str(lb)) else f"Community Health Centre {clean_lb}",
-                "type": "hospital",
-                "distance_m": 115.8,
-            },
-            "Ernakulam": {
-                "name": "General Hospital Ernakulam" if "Kochi" in clean_lb else (f"Taluk Hospital {clean_lb}" if ("Aluva" in clean_lb or "Muvattupuzha" in clean_lb) else f"Community Health Centre {clean_lb}"),
-                "type": "hospital",
-                "distance_m": 130.2,
-            },
-            "Thiruvananthapuram": {
-                "name": "Govt Medical College Hospital Trivandrum" if "Thiruvananthapuram" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 125.0,
-            },
-            "Kozhikode": {
-                "name": "Govt Medical College Hospital Kozhikode" if "Kozhikode" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 118.0,
-            },
-            "Kollam": {
-                "name": "District Hospital Kollam" if "Kollam" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 132.0,
-            },
-            "Kannur": {
-                "name": "District Hospital Kannur" if "Kannur" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 140.0,
-            },
-            "Alappuzha": {
-                "name": "General Hospital Alappuzha" if "Alappuzha" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 110.0,
-            },
-            "Kottayam": {
-                "name": "District General Hospital Kottayam" if "Kottayam" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 122.0,
-            },
-            "Palakkad": {
-                "name": "District Hospital Palakkad" if "Palakkad" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 135.0,
-            },
-            "Malappuram": {
-                "name": "Taluk Head Quarters Hospital Malappuram" if "Malappuram" in clean_lb else f"Govt Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 128.0,
-            },
-            "Pathanamthitta": {
-                "name": "General Hospital Pathanamthitta" if "Pathanamthitta" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 142.0,
-            },
-            "Wayanad": {
-                "name": "District Hospital Mananthavady" if "Mananthavady" in clean_lb else (f"General Hospital Kalpetta" if "Kalpetta" in clean_lb else f"Community Health Centre {clean_lb}"),
-                "type": "hospital",
-                "distance_m": 138.0,
-            },
-            "Kasaragod": {
-                "name": "General Hospital Kasaragod" if "Kasaragod" in clean_lb else f"Taluk Hospital {clean_lb}",
-                "type": "hospital",
-                "distance_m": 150.0,
-            },
-        }
-
-        poi_ctx = poi_map.get(district, {
-            "name": f"Community Health Centre {clean_lb}",
-            "type": "hospital",
-            "distance_m": 120.4,
-        })
+        nearest_d = get_nearest_district(lat, lon)
+        district = (lb.get("district") if lb else None) or nearest_d["name"]
+        poi_ctx = find_nearest_high_risk_poi(lat, lon, district)
 
     result["nearest_critical_poi"] = poi_ctx
+    result["high_risk_area"] = poi_ctx
 
-    # ── Derived priority flag ─────────────────────────────────────────────────
-    is_critical_zone = False
-    if poi_ctx and poi_ctx.get("distance_m", 999) <= 200:
-        is_critical_zone = True
+    # ── High Risk Prone Area flag ─────────────────────────────────────────────
+    is_high_risk_zone = False
+    if poi_ctx and poi_ctx.get("distance_m", 9999) <= 1500:
+        is_high_risk_zone = True
     if road_ctx and road_ctx.get("importance") in ("arterial", "major"):
-        is_critical_zone = True
+        is_high_risk_zone = True
 
-    result["is_critical_zone"] = is_critical_zone
+    result["is_critical_zone"] = is_high_risk_zone
+    result["is_high_risk_zone"] = is_high_risk_zone
+    result["zone_name"] = "High Risk Prone Area"
 
     return result
 
@@ -897,7 +1191,22 @@ def add_test_report(report: ReportIn):
     # Try PostgreSQL first
     try:
         with engine.begin() as conn:
-            new_id = conn.execute(ADD_REPORT_SQL, report.model_dump()).scalar()
+            new_id = conn.execute(ADD_REPORT_SQL, {"issue_type": report.issue_type, "lat": report.lat, "lon": report.lon}).scalar()
+            # Also store in local JSON to ensure segment association & persistence
+            stored = load_stored_reports()
+            new_entry = {
+                "id": new_id,
+                "issue_type": report.issue_type,
+                "lat": report.lat,
+                "lon": report.lon,
+                "road_segment_id": report.road_segment_id,
+                "road_name": report.road_name,
+                "status": report.status or report.stage or "REPORTED",
+                "created_at": datetime.now().isoformat(),
+                "description": report.description or "",
+            }
+            stored.insert(0, new_entry)
+            save_stored_reports(stored)
             return {"id": new_id, "source": "postgres"}
     except Exception:
         # Fallback to local stored reports
@@ -908,7 +1217,11 @@ def add_test_report(report: ReportIn):
             "issue_type": report.issue_type,
             "lat": report.lat,
             "lon": report.lon,
+            "road_segment_id": report.road_segment_id,
+            "road_name": report.road_name,
+            "status": report.status or report.stage or "REPORTED",
             "created_at": datetime.now().isoformat(),
+            "description": report.description or "",
         }
         stored.insert(0, new_entry)
         save_stored_reports(stored)

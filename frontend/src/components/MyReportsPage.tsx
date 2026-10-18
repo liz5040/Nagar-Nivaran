@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { View } from '../App';
 import { getAllReports, saveReport, syncQueuedReports } from '../lib/offlineQueue';
-import { formatWard, formatAgencyOwner } from '../lib/gisService';
+import { formatWard, formatAgencyOwner, formatPOIType, generateRoadAssetHistory } from '../lib/gisService';
 import type { ReportSchema } from '../types/report';
 
 interface MyReportsPageProps {
@@ -81,12 +81,13 @@ export default function MyReportsPage({ setView }: MyReportsPageProps) {
             ward_name_ml: null,
           },
           road: {
-            road_segment_id: 1042,
-            road_name: 'Puthencruz - Kolenchery Corridor (SH 41)',
+            road_segment_id: 8060,
+            road_name: 'Shornur Road (SH 22) / Punkunnam Jn',
             highway_type: 'secondary',
             importance: 'major',
             agency_owner: 'Kerala PWD (Roads Wing)',
-            distance_m: 6.8,
+            distance_m: 7.4,
+            asset_history: generateRoadAssetHistory(8060, 'Shornur Road (SH 22) / Punkunnam Jn'),
           },
           nearest_critical_poi: {
             name: 'Community Health Centre Puthencruz',
@@ -275,12 +276,13 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
       ward_name: 'Pannikuzhy',
     },
     road: {
-      road_segment_id: 1042,
-      road_name: 'Puthencruz - Kolenchery Corridor (SH 41)',
+      road_segment_id: 8060,
+      road_name: 'Shornur Road (SH 22) / Punkunnam Jn',
       highway_type: 'secondary',
       importance: 'major',
       agency_owner: 'Kerala PWD (Roads Wing)',
-      distance_m: 6.8,
+      distance_m: 7.4,
+      asset_history: generateRoadAssetHistory(8060, 'Shornur Road (SH 22) / Punkunnam Jn'),
     },
     is_critical_zone: true,
   };
@@ -626,7 +628,63 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
                   </div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                     Snapped distance: {gis.road.distance_m}m · Tier: {gis.road.importance || 'major'}
+                    {gis.road.road_segment_id ? ` · Segment ID: #${gis.road.road_segment_id}` : ''}
                   </div>
+
+                  {/* Snapped Road Asset History & Recurrence Signal */}
+                  {(gis.road.asset_history || gis.asset_history) && (() => {
+                    const hist = gis.road.asset_history || gis.asset_history!;
+                    if (hist.total_reports === 0) {
+                      return (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            padding: '4px 8px',
+                            borderRadius: 4,
+                            background: '#F8FAFC',
+                            border: '1px solid #E2E8F0',
+                            fontSize: '0.68rem',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          📋 Asset History: No prior complaints registered on this segment
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          padding: '6px 8px',
+                          borderRadius: 4,
+                          background: hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FFFBEB' : '#F8FAFC',
+                          border: `1px solid ${hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FDE68A' : '#E2E8F0'}`,
+                          fontSize: '0.69rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                          <span style={{ fontWeight: 700, color: hist.recurrence_level === 'HIGH' ? '#B45309' : '#334155' }}>
+                            🔄 Asset History (Segment #{hist.road_segment_id})
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '0.6rem',
+                              fontWeight: 800,
+                              padding: '1px 5px',
+                              borderRadius: 3,
+                              background: hist.recurrence_level === 'HIGH' ? '#FEF3C7' : '#E2E8F0',
+                              color: hist.recurrence_level === 'HIGH' ? '#92400E' : '#475569',
+                            }}
+                          >
+                            ⚡ {hist.recurrence_level} RECURRENCE
+                          </span>
+                        </div>
+                        <div style={{ color: '#1E293B', marginTop: 2, fontWeight: 500 }}>
+                          {hist.summary}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -649,7 +707,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
                 >
                   <span>🚨</span>
                   <span>
-                    Critical Zone: {gis.nearest_critical_poi ? `${gis.nearest_critical_poi.name} within ${gis.nearest_critical_poi.distance_m}m (Escalated Priority)` : 'Arterial Corridor (Escalated Priority)'}
+                    High Risk Prone Area: {gis.nearest_critical_poi ? `${gis.nearest_critical_poi.name} within ${gis.nearest_critical_poi.distance_m}m (${formatPOIType(gis.nearest_critical_poi.type)} - Escalated Priority)` : 'Arterial Corridor (Escalated Priority)'}
                   </span>
                 </div>
               )}
