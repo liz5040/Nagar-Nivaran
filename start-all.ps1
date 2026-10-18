@@ -1,11 +1,11 @@
 # ============================================================
-#  Nagar Nivaran — Start All Services
+#  Nagar Nivaran - Start All Services
 #  Run this from the project root:  .\start-all.ps1
 # ============================================================
 
 Write-Host ""
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "   Nagar Nivaran — Starting all services" -ForegroundColor Cyan
+Write-Host "   Nagar Nivaran - Starting all services" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -37,9 +37,9 @@ Write-Host ""
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "  All services launching in new windows!" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "  Frontend  →  http://localhost:5173" -ForegroundColor Yellow
-Write-Host "  RAG       →  http://localhost:8000" -ForegroundColor Yellow
-Write-Host "  CV        →  http://localhost:8001" -ForegroundColor Yellow
-Write-Host "  GIS       →  http://localhost:8003" -ForegroundColor Yellow
+Write-Host "  Frontend  ->  http://localhost:5173" -ForegroundColor Yellow
+Write-Host "  RAG       ->  http://localhost:8000" -ForegroundColor Yellow
+Write-Host "  CV        ->  http://localhost:8001" -ForegroundColor Yellow
+Write-Host "  GIS       ->  http://localhost:8003" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
