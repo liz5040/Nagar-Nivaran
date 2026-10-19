@@ -54,30 +54,41 @@ function App() {
     };
   }, []);
 
-  // When on the Gateway selector, show the full-screen selection landing
+  // ──── 1. Full-Screen Gateway Entry ────
   if (view === 'gateway') {
     return <PortalGatewayPage setView={setView} officer={officer} isOnline={isOnline} />;
   }
 
+  // ──── 2. Official Authority Login (Independent Official View) ────
+  if (view === 'authority-login') {
+    return <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />;
+  }
+
+  // ──── 3. Dedicated Authority Dashboard (NO Citizen Menu, Isolated AuthorityLayout) ────
+  if (view === 'authority-dashboard') {
+    if (officer) {
+      return (
+        <AuthorityDashboardPage
+          officer={officer}
+          setView={setView}
+          onLogout={() => {
+            setOfficer(null);
+            setView('authority-login');
+          }}
+        />
+      );
+    }
+    return <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />;
+  }
+
+  // ──── 4. Public Citizen PWA App (Citizen Layout & Menus) ────
   return (
     <Layout view={view} setView={setView} isOnline={isOnline} officer={officer}>
       <div key={view} className="view-wrapper">
-        {view === 'home'                && <HomePage setView={setView} isOnline={isOnline} />}
-        {view === 'report'              && <ReportFormPage setView={setView} />}
-        {view === 'my-reports'          && <MyReportsPage setView={setView} />}
-        {view === 'hotspots'            && <HotspotsMapPage setView={setView} />}
-        {view === 'authority-login'     && <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />}
-        {view === 'authority-dashboard' && (
-          officer ? (
-            <AuthorityDashboardPage
-              officer={officer}
-              setView={setView}
-              onLogout={() => setOfficer(null)}
-            />
-          ) : (
-            <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />
-          )
-        )}
+        {view === 'home'       && <HomePage setView={setView} isOnline={isOnline} />}
+        {view === 'report'     && <ReportFormPage setView={setView} />}
+        {view === 'my-reports' && <MyReportsPage setView={setView} />}
+        {view === 'hotspots'   && <HotspotsMapPage setView={setView} />}
       </div>
     </Layout>
   );

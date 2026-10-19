@@ -716,11 +716,39 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
               </div>
             ) : lat && lng ? (
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <span style={{ fontSize: '1.2rem' }}>📌</span>
-                  <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                    {lat.toFixed(5)}°N, {lng.toFixed(5)}°E
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: '1.2rem' }}>📌</span>
+                    <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                      {lat.toFixed(5)}°N, {lng.toFixed(5)}°E
+                    </span>
+                  </div>
+
+                  {/* Regional Quick Presets */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginRight: 2 }}>Quick Presets:</span>
+                    <button
+                      type="button"
+                      style={{ padding: '2px 8px', borderRadius: 4, fontSize: '0.68rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer' }}
+                      onClick={() => { setLat(9.9605); setLng(76.2946); fetchGIS(9.9605, 76.2946); }}
+                    >
+                      Kochi
+                    </button>
+                    <button
+                      type="button"
+                      style={{ padding: '2px 8px', borderRadius: 4, fontSize: '0.68rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer' }}
+                      onClick={() => { setLat(10.5344); setLng(76.2005); fetchGIS(10.5344, 76.2005); }}
+                    >
+                      Thrissur
+                    </button>
+                    <button
+                      type="button"
+                      style={{ padding: '2px 8px', borderRadius: 4, fontSize: '0.68rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer' }}
+                      onClick={() => { setLat(9.8959); setLng(76.7184); fetchGIS(9.8959, 76.7184); }}
+                    >
+                      Idukki (Thodupuzha)
+                    </button>
+                  </div>
                 </div>
 
                 {/* GIS Jurisdiction box */}
