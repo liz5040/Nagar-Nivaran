@@ -4,13 +4,18 @@ import HomePage from './components/HomePage';
 import ReportFormPage from './components/ReportFormPage';
 import MyReportsPage from './components/MyReportsPage';
 import HotspotsMapPage from './components/HotspotsMapPage';
+import AuthorityLoginPage from './components/AuthorityLoginPage';
+import AuthorityDashboardPage from './components/AuthorityDashboardPage';
 import { syncQueuedReports, recoverStuckSyncs } from './lib/offlineQueue';
+import { getCurrentOfficer } from './lib/authService';
+import type { OfficerUser } from './types/officer';
 
-export type View = 'home' | 'report' | 'my-reports' | 'hotspots';
+export type View = 'home' | 'report' | 'my-reports' | 'hotspots' | 'authority-login' | 'authority-dashboard';
 
 function App() {
   const [view, setView] = useState<View>('home');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [officer, setOfficer] = useState<OfficerUser | null>(() => getCurrentOfficer());
 
   useEffect(() => {
     recoverStuckSyncs();
@@ -24,6 +29,11 @@ function App() {
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
 
+    const handleAuthChange = (e: any) => {
+      setOfficer(e.detail || null);
+    };
+    window.addEventListener('nn:officer-auth-changed', handleAuthChange);
+
     // Initial background sync if online
     if (navigator.onLine) {
       syncQueuedReports();
@@ -32,16 +42,29 @@ function App() {
     return () => {
       window.removeEventListener('online', on);
       window.removeEventListener('offline', off);
+      window.removeEventListener('nn:officer-auth-changed', handleAuthChange);
     };
   }, []);
 
   return (
-    <Layout view={view} setView={setView} isOnline={isOnline}>
+    <Layout view={view} setView={setView} isOnline={isOnline} officer={officer}>
       <div key={view} className="view-wrapper">
-        {view === 'home'       && <HomePage        setView={setView} isOnline={isOnline} />}
-        {view === 'report'     && <ReportFormPage  setView={setView} />}
-        {view === 'my-reports' && <MyReportsPage   setView={setView} />}
-        {view === 'hotspots'   && <HotspotsMapPage setView={setView} />}
+        {view === 'home'                && <HomePage setView={setView} isOnline={isOnline} />}
+        {view === 'report'              && <ReportFormPage setView={setView} />}
+        {view === 'my-reports'          && <MyReportsPage setView={setView} />}
+        {view === 'hotspots'            && <HotspotsMapPage setView={setView} />}
+        {view === 'authority-login'     && <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />}
+        {view === 'authority-dashboard' && (
+          officer ? (
+            <AuthorityDashboardPage
+              officer={officer}
+              setView={setView}
+              onLogout={() => setOfficer(null)}
+            />
+          ) : (
+            <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />
+          )
+        )}
       </div>
     </Layout>
   );

@@ -1,9 +1,11 @@
 import type { View } from '../App';
+import type { OfficerUser } from '../types/officer';
 
 interface LayoutProps {
   view: View;
   setView: (v: View) => void;
   isOnline: boolean;
+  officer: OfficerUser | null;
   children: React.ReactNode;
 }
 
@@ -15,19 +17,21 @@ const NAV: { id: View; icon: string; label: string }[] = [
 ];
 
 const PAGE_TITLE: Record<View, string> = {
-  'home':       'Home',
-  'report':     'File Civic Report',
-  'my-reports': 'My Reports',
-  'hotspots':   'Spatial Hotspots (PostGIS :8003)',
+  'home':                'Home',
+  'report':              'File Civic Report',
+  'my-reports':          'My Reports',
+  'hotspots':            'Spatial Hotspots (PostGIS :8003)',
+  'authority-login':     'Authority Portal Login',
+  'authority-dashboard': 'Municipal & Line Dept Dashboard',
 };
 
-export default function Layout({ view, setView, isOnline, children }: LayoutProps) {
+export default function Layout({ view, setView, isOnline, officer, children }: LayoutProps) {
   return (
     <div className="app-shell">
       {/* ──── Desktop Sidebar ──── */}
       <aside className="sidebar">
         {/* Logo */}
-        <div className="sidebar-logo">
+        <div className="sidebar-logo" onClick={() => setView('home')} style={{ cursor: 'pointer' }}>
           <div className="logo-icon" style={{
             background: 'linear-gradient(135deg, #2563EB, #06B6D4)',
             color: '#fff',
@@ -47,7 +51,7 @@ export default function Layout({ view, setView, isOnline, children }: LayoutProp
               Nagar Nivaran
             </div>
             <div className="logo-tagline" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-              AI Civic Monitoring
+              AI Civic Governance
             </div>
           </div>
         </div>
@@ -65,10 +69,55 @@ export default function Layout({ view, setView, isOnline, children }: LayoutProp
               {item.label}
             </button>
           ))}
+
+          <div className="nav-section-label" style={{ marginTop: 20 }}>Government / Authorities</div>
+          <button
+            className={`nav-item ${view === 'authority-dashboard' || view === 'authority-login' ? 'active' : ''}`}
+            onClick={() => setView(officer ? 'authority-dashboard' : 'authority-login')}
+            style={officer ? { borderColor: 'rgba(37,99,235,0.3)', background: 'rgba(37,99,235,0.06)' } : {}}
+          >
+            <span className="nav-icon">⚖️</span>
+            {officer ? `${officer.department} Workspace` : 'Authority Portal'}
+          </button>
         </nav>
 
         {/* Footer */}
         <div className="sidebar-footer">
+          {officer ? (
+            <div style={{
+              padding: '10px',
+              borderRadius: 10,
+              background: 'rgba(255,255,255,0.04)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              marginBottom: 10,
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  background: officer.avatarColor,
+                  color: '#fff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '0.65rem',
+                  fontWeight: 800,
+                }}>
+                  {officer.department}
+                </div>
+                <div style={{ overflow: 'hidden' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                    {officer.name}
+                  </div>
+                  <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>
+                    {officer.designation}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           <div className="online-status">
             <div className={`status-dot ${isOnline ? 'online' : 'offline'}`} />
             <div>
@@ -80,9 +129,8 @@ export default function Layout({ view, setView, isOnline, children }: LayoutProp
               </div>
             </div>
           </div>
-          <div style={{ marginTop: 10, padding: '0 4px', fontSize: '0.62rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
-            Nagar Nivaran Engine<br />
-            YOLO11 CV (8001) · PostGIS (8003)
+          <div style={{ marginTop: 8, padding: '0 4px', fontSize: '0.62rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+            YOLO11 CV (8001) · PostGIS (8003) · RAG (8000)
           </div>
         </div>
       </aside>
@@ -97,11 +145,27 @@ export default function Layout({ view, setView, isOnline, children }: LayoutProp
             <span className="breadcrumb-current">{PAGE_TITLE[view]}</span>
           </div>
           <div className="header-actions">
+            {officer && (
+              <span style={{
+                background: '#EFF6FF',
+                border: '1px solid #BFDBFE',
+                color: '#1E40AF',
+                padding: '4px 10px',
+                borderRadius: 8,
+                fontSize: '0.76rem',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}>
+                <span>🏛️</span> {officer.department}: {officer.name}
+              </span>
+            )}
             <span className={`badge-online ${isOnline ? 'on' : 'off'}`}>
               <span style={{ fontSize: '0.55rem' }}>●</span>
               {isOnline ? 'Online' : 'Offline'}
             </span>
-            {view !== 'report' && (
+            {view !== 'report' && view !== 'authority-dashboard' && (
               <button className="btn btn-primary btn-sm" onClick={() => setView('report')}>
                 + File Report
               </button>
@@ -126,6 +190,13 @@ export default function Layout({ view, setView, isOnline, children }: LayoutProp
               <span>{item.label}</span>
             </button>
           ))}
+          <button
+            className={`mobile-nav-btn ${view === 'authority-dashboard' || view === 'authority-login' ? 'active' : ''}`}
+            onClick={() => setView(officer ? 'authority-dashboard' : 'authority-login')}
+          >
+            <span className="mobile-nav-icon">⚖️</span>
+            <span>{officer ? officer.department : 'Authority'}</span>
+          </button>
         </nav>
       </div>
     </div>
