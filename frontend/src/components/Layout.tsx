@@ -17,6 +17,7 @@ const NAV: { id: View; icon: string; label: string }[] = [
 ];
 
 const PAGE_TITLE: Record<View, string> = {
+  'gateway':             'Portal Gateway',
   'home':                'Home',
   'report':              'File Civic Report',
   'my-reports':          'My Reports',
@@ -31,7 +32,7 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
       {/* ──── Desktop Sidebar ──── */}
       <aside className="sidebar">
         {/* Logo */}
-        <div className="sidebar-logo" onClick={() => setView('home')} style={{ cursor: 'pointer' }}>
+        <div className="sidebar-logo" onClick={() => setView('gateway')} style={{ cursor: 'pointer' }} title="Return to Portal Gateway">
           <div className="logo-icon" style={{
             background: 'linear-gradient(135deg, #2563EB, #06B6D4)',
             color: '#fff',
@@ -77,7 +78,17 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
             style={officer ? { borderColor: 'rgba(37,99,235,0.3)', background: 'rgba(37,99,235,0.06)' } : {}}
           >
             <span className="nav-icon">⚖️</span>
-            {officer ? `${officer.department} Workspace` : 'Authority Portal'}
+            {officer ? `${officer.department} Workspace` : 'Authority Login'}
+          </button>
+
+          <div className="nav-section-label" style={{ marginTop: 20 }}>Gateway</div>
+          <button
+            className="nav-item"
+            onClick={() => setView('gateway')}
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <span className="nav-icon">🌐</span>
+            Switch Portal
           </button>
         </nav>
 
@@ -140,7 +151,13 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
         {/* Desktop header */}
         <header className="main-header">
           <div className="breadcrumb">
-            <span style={{ color: 'var(--text-muted)' }}>Nagar Nivaran</span>
+            <span
+              onClick={() => setView('gateway')}
+              style={{ color: 'var(--text-muted)', cursor: 'pointer' }}
+              title="Return to Gateway"
+            >
+              Nagar Nivaran
+            </span>
             <span className="breadcrumb-sep">/</span>
             <span className="breadcrumb-current">{PAGE_TITLE[view]}</span>
           </div>

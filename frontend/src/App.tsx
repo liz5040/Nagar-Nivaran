@@ -6,14 +6,22 @@ import MyReportsPage from './components/MyReportsPage';
 import HotspotsMapPage from './components/HotspotsMapPage';
 import AuthorityLoginPage from './components/AuthorityLoginPage';
 import AuthorityDashboardPage from './components/AuthorityDashboardPage';
+import PortalGatewayPage from './components/PortalGatewayPage';
 import { syncQueuedReports, recoverStuckSyncs } from './lib/offlineQueue';
 import { getCurrentOfficer } from './lib/authService';
 import type { OfficerUser } from './types/officer';
 
-export type View = 'home' | 'report' | 'my-reports' | 'hotspots' | 'authority-login' | 'authority-dashboard';
+export type View =
+  | 'gateway'
+  | 'home'
+  | 'report'
+  | 'my-reports'
+  | 'hotspots'
+  | 'authority-login'
+  | 'authority-dashboard';
 
 function App() {
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<View>('gateway');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [officer, setOfficer] = useState<OfficerUser | null>(() => getCurrentOfficer());
 
@@ -45,6 +53,11 @@ function App() {
       window.removeEventListener('nn:officer-auth-changed', handleAuthChange);
     };
   }, []);
+
+  // When on the Gateway selector, show the full-screen selection landing
+  if (view === 'gateway') {
+    return <PortalGatewayPage setView={setView} officer={officer} isOnline={isOnline} />;
+  }
 
   return (
     <Layout view={view} setView={setView} isOnline={isOnline} officer={officer}>
