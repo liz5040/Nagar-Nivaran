@@ -83,12 +83,11 @@ function App() {
 
   // ──── 4. Public Citizen PWA App (Citizen Layout & Menus) ────
   return (
-    <Layout view={view} setView={setView} isOnline={isOnline} officer={officer}>
+    <Layout view={view} setView={setView} isOnline={isOnline}>
       <div key={view} className="view-wrapper">
         {view === 'home'       && <HomePage setView={setView} isOnline={isOnline} />}
         {view === 'report'     && <ReportFormPage setView={setView} />}
         {view === 'my-reports' && <MyReportsPage setView={setView} />}
-        {view === 'hotspots'   && <HotspotsMapPage setView={setView} />}
       </div>
     </Layout>
   );

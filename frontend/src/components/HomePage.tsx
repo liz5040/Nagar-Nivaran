@@ -92,7 +92,7 @@ export default function HomePage({ setView, isOnline }: HomePageProps) {
               Nagar Nivaran · Citizen PWA
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-              AI Computer Vision & PostGIS Governance Engine
+              Smart Civic Grievance & Redressal Platform
             </div>
           </div>
         </div>
@@ -100,11 +100,11 @@ export default function HomePage({ setView, isOnline }: HomePageProps) {
         <h1 style={{ fontSize: '1.75rem', fontWeight: 900, letterSpacing: '-0.03em', lineHeight: 1.2, color: 'var(--text-primary)', marginBottom: 8 }}>
           Your City. Your Voice.<br />
           <span style={{ color: 'var(--primary)' }}>
-            Verified by AI & Mapped by GIS.
+            Verified Automatically & Routed to Local Authorities.
           </span>
         </h1>
         <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6, maxWidth: 460, marginBottom: 20 }}>
-          Capture road hazards or civic defects. The system runs YOLO11 neural analysis, detects defects in real-time, and pinpoints the responsible local body.
+          Capture road hazards or civic defects. The system verifies issues in real-time and routes them to the responsible local authority.
         </p>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -113,9 +113,6 @@ export default function HomePage({ setView, isOnline }: HomePageProps) {
           </button>
           <button className="btn btn-secondary btn-lg" onClick={() => setView('my-reports')}>
             🗂️ Track My Reports ({reportCount})
-          </button>
-          <button className="btn btn-secondary btn-lg" onClick={() => setView('hotspots')}>
-            🗺️ GIS Hotspots
           </button>
         </div>
 
@@ -253,41 +250,13 @@ export default function HomePage({ setView, isOnline }: HomePageProps) {
         </div>
       )}
 
-      {/* ── PostGIS Spatial Hotspot Feature Banner ── */}
-      <div
-        className="card"
-        style={{
-          marginBottom: 26,
-          cursor: 'pointer',
-          background: 'linear-gradient(135deg, #F0F9FF 0%, #FFFFFF 100%)',
-          border: '1px solid #BAE6FD',
-          boxShadow: 'var(--shadow)',
-        }}
-        onClick={() => setView('hotspots')}
-      >
-        <div className="flex-between">
-          <div className="flex-gap-2">
-            <span style={{ fontSize: '1.8rem' }}>🗺️</span>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0369A1' }}>
-                PostGIS Spatial Hotspot Radar (ST_ClusterDBSCAN :8003)
-              </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                Live density clustering & OSM road snapping: Aggregates recurring defect clusters across Kerala LSGD boundaries.
-              </div>
-            </div>
-          </div>
-          <span className="badge badge-info" style={{ fontSize: '0.74rem', padding: '4px 10px' }}>
-            Open Radar →
-          </span>
-        </div>
-      </div>
+
 
       {/* ── System Live Metrics ── */}
       <div className="grid-4" style={{ marginBottom: 28 }}>
-        <StatCard value="YOLO11" label="CV Model (8001)" icon="🤖" color="#16A34A" />
-        <StatCard value="PostGIS" label="Road & Hotspots (8003)" icon="📍" color="#0284C7" />
-        <StatCard value="Offline" label="Indexed PWA Sync" icon="📡" color="#2563EB" />
+        <StatCard value="AI" label="Instant Defect Scan" icon="🤖" color="#16A34A" />
+        <StatCard value="GIS" label="Road & Ward Mapping" icon="📍" color="#0284C7" />
+        <StatCard value="PWA" label="Works Offline" icon="📡" color="#2563EB" />
         <StatCard value="24/7" label="Civic Action" icon="⚡" color="#D97706" />
       </div>
 

@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { OfficerUser } from '../types/officer';
-import type { ReportSchema, HotspotsResponse, HotspotFeature } from '../types/report';
+import type { ReportSchema } from '../types/report';
 import { getAllReports } from '../lib/offlineQueue';
 import { updateReportOfficialStatus } from '../lib/authService';
 import AuthorityLayout, { type AuthorityTab } from './AuthorityLayout';
-import { fetchHotspots } from '../lib/gisService';
+import HotspotsMapPage from './HotspotsMapPage';
 import type { View } from '../App';
 
 interface AuthorityDashboardPageProps {
@@ -29,11 +29,6 @@ export default function AuthorityDashboardPage({ officer, setView, onLogout }: A
   const [reassignDept, setReassignDept] = useState<'LSGD' | 'PWD' | 'KSEB' | 'KWA' | ''>('');
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
 
-  // Map state
-  const [hotspotData, setHotspotData] = useState<HotspotsResponse | null>(null);
-  const [mapLoading, setMapLoading] = useState(false);
-  const [selectedCluster, setSelectedCluster] = useState<HotspotFeature | null>(null);
-
   const loadData = useCallback(() => {
     const all = getAllReports();
     setReports(all);
@@ -45,22 +40,6 @@ export default function AuthorityDashboardPage({ officer, setView, onLogout }: A
     window.addEventListener('nn:reports-updated', handleUpdate);
     return () => window.removeEventListener('nn:reports-updated', handleUpdate);
   }, [loadData]);
-
-  // Load hotspots when switching to map tab
-  useEffect(() => {
-    if (currentTab === 'map') {
-      setMapLoading(true);
-      fetchHotspots(100, 2, 60)
-        .then((data) => {
-          setHotspotData(data);
-          if (data.features.length > 0 && !selectedCluster) {
-            setSelectedCluster(data.features[0]);
-          }
-        })
-        .catch((err) => console.warn('Authority map fetch error:', err))
-        .finally(() => setMapLoading(false));
-    }
-  }, [currentTab, selectedCluster]);
 
   // Filtered reports
   const filteredReports = useMemo(() => {
@@ -501,91 +480,10 @@ export default function AuthorityDashboardPage({ officer, setView, onLogout }: A
         </div>
       )}
 
-      {/* ──── TAB 2: SPATIAL WARD MAP ──── */}
+      {/* ──── TAB 2: SPATIAL WARD MAP & GIS HOTSPOTS ──── */}
       {currentTab === 'map' && (
-        <div>
-          <div style={{ background: '#1E293B', borderRadius: 16, padding: '24px', border: '1px solid rgba(255,255,255,0.08)', marginBottom: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
-                  PostGIS Hotspot Clusters & Critical Infrastructure
-                </h3>
-                <p style={{ margin: '4px 0 0', color: '#94A3B8', fontSize: '0.82rem' }}>
-                  Live spatial analysis calculated by PostGIS backend (:8003/hotspots) using DBSCAN clustering.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setMapLoading(true);
-                  fetchHotspots(100, 2, 60).then(setHotspotData).finally(() => setMapLoading(false));
-                }}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: 8,
-                  background: 'rgba(255,255,255,0.06)',
-                  border: '1px solid rgba(255,255,255,0.15)',
-                  color: '#CBD5E1',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                🔄 Refresh Clusters
-              </button>
-            </div>
-
-            {mapLoading ? (
-              <div style={{ padding: '60px', textAlign: 'center', color: '#94A3B8' }}>
-                Querying PostGIS spatial cluster engine...
-              </div>
-            ) : hotspotData && hotspotData.features.length > 0 ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
-                {hotspotData.features.map((feat) => {
-                  const isSel = selectedCluster?.properties.cluster_id === feat.properties.cluster_id;
-                  return (
-                    <div
-                      key={feat.properties.cluster_id}
-                      onClick={() => setSelectedCluster(feat)}
-                      style={{
-                        padding: '16px',
-                        borderRadius: 12,
-                        background: isSel ? 'rgba(59, 130, 246, 0.15)' : 'rgba(255,255,255,0.03)',
-                        border: isSel ? '1px solid #3B82F6' : '1px solid rgba(255,255,255,0.08)',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#fff' }}>
-                          Cluster #{feat.properties.cluster_id} · {feat.properties.issue_type}
-                        </span>
-                        <span style={{
-                          padding: '3px 8px',
-                          borderRadius: 6,
-                          background: 'rgba(239, 68, 68, 0.2)',
-                          color: '#FCA5A5',
-                          fontSize: '0.72rem',
-                          fontWeight: 700,
-                        }}>
-                          {feat.properties.report_count} Reports
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: 8 }}>
-                        📍 Lat: {feat.geometry.coordinates[1].toFixed(4)}, Lon: {feat.geometry.coordinates[0].toFixed(4)}
-                      </div>
-                      <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 4 }}>
-                        Earliest: {feat.properties.earliest ? new Date(feat.properties.earliest).toLocaleDateString() : 'N/A'}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div style={{ padding: '40px', textAlign: 'center', color: '#94A3B8' }}>
-                No active hotspot clusters detected within current threshold parameters.
-              </div>
-            )}
-          </div>
+        <div style={{ background: '#fff', borderRadius: 16, overflow: 'hidden', padding: '16px' }}>
+          <HotspotsMapPage setView={setView} />
         </div>
       )}
 

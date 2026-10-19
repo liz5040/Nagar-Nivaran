@@ -169,7 +169,7 @@ export default function MyReportsPage({ setView }: MyReportsPageProps) {
           <div>
             <h1 className="page-title">My Civic Reports</h1>
             <p className="page-sub">
-              Live status, YOLO11 AI verification and PostGIS administrative routing
+              Live status, AI verification and location routing
             </p>
           </div>
           <button className="btn btn-primary btn-sm" onClick={() => setView('report')}>
@@ -327,7 +327,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
     },
     {
       title: 'AI Verified',
-      desc: `YOLO11 neural detector verified (${Math.round(cv.confidence * 100)}% conf · ${cv.severity} severity)`,
+      desc: `AI defect scan verified (${Math.round(cv.confidence * 100)}% confidence · ${cv.severity} severity)`,
       done: true,
       active: false,
     },
@@ -473,7 +473,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#15803D', fontWeight: 600 }}>
             <span>🤖</span>
             <span>
-              <strong>YOLO11 AI Verified:</strong> {Math.round(cv.confidence * 100)}% Match · {cv.area_percentage}% Impact
+              <strong>AI Verified:</strong> {Math.round(cv.confidence * 100)}% Match · {cv.area_percentage}% Impact
             </span>
           </div>
 
@@ -541,7 +541,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--success)', textTransform: 'uppercase' }}>
-                  🤖 YOLO11 CV Engine (Port 8001)
+                  🤖 Automated Visual Verification
                 </span>
                 <span className="badge badge-success">✓ Verified</span>
               </div>
@@ -568,7 +568,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--info)', textTransform: 'uppercase' }}>
-                  📍 PostGIS Engine (Port 8003)
+                  📍 Territorial Jurisdiction & Road Snapping
                 </span>
                 <span className="badge badge-info">✓ Mapped</span>
               </div>
@@ -675,7 +675,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                  🛡️ Duplicate Check (:8003/match)
+                  🛡️ Spatial Deduplication Check
                 </span>
                 <span
                   style={{
@@ -703,7 +703,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
                   ? 'Priority vote registered on existing ticket without work order duplication.'
                   : report.duplicateCheck?.is_duplicate
                   ? `Acknowledged nearby ticket #${report.duplicateCheck.matches[0]?.id ?? ''} within ${report.duplicateCheck.radius_m ?? 50}m.`
-                  : 'Zero duplicate complaints found in PostGIS spatial buffer.'}
+                  : 'Zero duplicate complaints found in surrounding area.'}
               </div>
             </div>
 
@@ -719,7 +719,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#7C3AED', textTransform: 'uppercase' }}>
-                  ⚖️ Statutory Routing (Port 8000)
+                  ⚖️ Statutory Legal Authority Routing
                 </span>
                 <span
                   style={{

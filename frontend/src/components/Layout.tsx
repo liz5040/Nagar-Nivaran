@@ -1,11 +1,9 @@
 import type { View } from '../App';
-import type { OfficerUser } from '../types/officer';
 
 interface LayoutProps {
   view: View;
   setView: (v: View) => void;
   isOnline: boolean;
-  officer: OfficerUser | null;
   children: React.ReactNode;
 }
 
@@ -13,7 +11,6 @@ const NAV: { id: View; icon: string; label: string }[] = [
   { id: 'home',       icon: '🏠', label: 'Home' },
   { id: 'report',     icon: '📋', label: 'File Report' },
   { id: 'my-reports', icon: '🗂️', label: 'My Reports' },
-  { id: 'hotspots',   icon: '🗺️', label: 'GIS Hotspots' },
 ];
 
 const PAGE_TITLE: Record<View, string> = {
@@ -21,15 +18,15 @@ const PAGE_TITLE: Record<View, string> = {
   'home':                'Home',
   'report':              'File Civic Report',
   'my-reports':          'My Reports',
-  'hotspots':            'Spatial Hotspots (PostGIS :8003)',
+  'hotspots':            'Spatial Hotspots',
   'authority-login':     'Authority Portal Login',
   'authority-dashboard': 'Municipal & Line Dept Dashboard',
 };
 
-export default function Layout({ view, setView, isOnline, officer, children }: LayoutProps) {
+export default function Layout({ view, setView, isOnline, children }: LayoutProps) {
   return (
     <div className="app-shell">
-      {/* ──── Desktop Sidebar ──── */}
+      {/* ──── Desktop Sidebar (Clean Citizen Menu Only) ──── */}
       <aside className="sidebar">
         {/* Logo */}
         <div className="sidebar-logo" onClick={() => setView('gateway')} style={{ cursor: 'pointer' }} title="Return to Portal Gateway">
@@ -52,14 +49,14 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
               Nagar Nivaran
             </div>
             <div className="logo-tagline" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-              AI Civic Governance
+              Citizen Civic Redressal
             </div>
           </div>
         </div>
 
-        {/* Nav */}
+        {/* Citizen Nav (No Authority Login, No Hotspots) */}
         <nav className="sidebar-nav">
-          <div className="nav-section-label">Citizen App</div>
+          <div className="nav-section-label">Citizen Services</div>
           {NAV.map((item) => (
             <button
               key={item.id}
@@ -71,17 +68,7 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
             </button>
           ))}
 
-          <div className="nav-section-label" style={{ marginTop: 20 }}>Government / Authorities</div>
-          <button
-            className={`nav-item ${view === 'authority-dashboard' || view === 'authority-login' ? 'active' : ''}`}
-            onClick={() => setView(officer ? 'authority-dashboard' : 'authority-login')}
-            style={officer ? { borderColor: 'rgba(37,99,235,0.3)', background: 'rgba(37,99,235,0.06)' } : {}}
-          >
-            <span className="nav-icon">⚖️</span>
-            {officer ? `${officer.department} Workspace` : 'Authority Login'}
-          </button>
-
-          <div className="nav-section-label" style={{ marginTop: 20 }}>Gateway</div>
+          <div className="nav-section-label" style={{ marginTop: 24 }}>Portal</div>
           <button
             className="nav-item"
             onClick={() => setView('gateway')}
@@ -92,43 +79,8 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
           </button>
         </nav>
 
-        {/* Footer */}
+        {/* Clean Footer (No tools/ports jargon) */}
         <div className="sidebar-footer">
-          {officer ? (
-            <div style={{
-              padding: '10px',
-              borderRadius: 10,
-              background: 'rgba(255,255,255,0.04)',
-              border: '1px solid rgba(255,255,255,0.08)',
-              marginBottom: 10,
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 6,
-                  background: officer.avatarColor,
-                  color: '#fff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '0.65rem',
-                  fontWeight: 800,
-                }}>
-                  {officer.department}
-                </div>
-                <div style={{ overflow: 'hidden' }}>
-                  <div style={{ fontSize: '0.74rem', fontWeight: 700, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                    {officer.name}
-                  </div>
-                  <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>
-                    {officer.designation}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
           <div className="online-status">
             <div className={`status-dot ${isOnline ? 'online' : 'offline'}`} />
             <div>
@@ -136,17 +88,17 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
                 {isOnline ? 'Connected' : 'Offline Mode'}
               </div>
               <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
-                {isOnline ? 'CV & GIS Engines Active' : 'Offline queue will auto-sync'}
+                {isOnline ? 'Securely Connected' : 'Reports queue will auto-sync'}
               </div>
             </div>
           </div>
-          <div style={{ marginTop: 8, padding: '0 4px', fontSize: '0.62rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-            YOLO11 CV (8001) · PostGIS (8003) · RAG (8000)
+          <div style={{ marginTop: 8, padding: '0 4px', fontSize: '0.65rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+            Public Grievance Redressal System
           </div>
         </div>
       </aside>
 
-      {/* ──── Main ──── */}
+      {/* ──── Main Content ──── */}
       <div className="main-content">
         {/* Desktop header */}
         <header className="main-header">
@@ -156,33 +108,17 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
               style={{ color: 'var(--text-muted)', cursor: 'pointer' }}
               title="Return to Gateway"
             >
-              Nagar Nivaran
+              Citizen Portal
             </span>
             <span className="breadcrumb-sep">/</span>
             <span className="breadcrumb-current">{PAGE_TITLE[view]}</span>
           </div>
           <div className="header-actions">
-            {officer && (
-              <span style={{
-                background: '#EFF6FF',
-                border: '1px solid #BFDBFE',
-                color: '#1E40AF',
-                padding: '4px 10px',
-                borderRadius: 8,
-                fontSize: '0.76rem',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-              }}>
-                <span>🏛️</span> {officer.department}: {officer.name}
-              </span>
-            )}
             <span className={`badge-online ${isOnline ? 'on' : 'off'}`}>
               <span style={{ fontSize: '0.55rem' }}>●</span>
               {isOnline ? 'Online' : 'Offline'}
             </span>
-            {view !== 'report' && view !== 'authority-dashboard' && (
+            {view !== 'report' && (
               <button className="btn btn-primary btn-sm" onClick={() => setView('report')}>
                 + File Report
               </button>
@@ -195,7 +131,7 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
           {children}
         </main>
 
-        {/* ──── Mobile Bottom Navigation ──── */}
+        {/* ──── Mobile Bottom Navigation (Citizen Only) ──── */}
         <nav className="mobile-bottom-nav">
           {NAV.map((item) => (
             <button
@@ -208,11 +144,11 @@ export default function Layout({ view, setView, isOnline, officer, children }: L
             </button>
           ))}
           <button
-            className={`mobile-nav-btn ${view === 'authority-dashboard' || view === 'authority-login' ? 'active' : ''}`}
-            onClick={() => setView(officer ? 'authority-dashboard' : 'authority-login')}
+            className="mobile-nav-btn"
+            onClick={() => setView('gateway')}
           >
-            <span className="mobile-nav-icon">⚖️</span>
-            <span>{officer ? officer.department : 'Authority'}</span>
+            <span className="mobile-nav-icon">🌐</span>
+            <span>Switch</span>
           </button>
         </nav>
       </div>

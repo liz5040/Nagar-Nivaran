@@ -166,12 +166,12 @@ export default function PortalGatewayPage({ setView, officer, isOnline }: Portal
               Citizen Portal
             </h2>
             <p style={{ fontSize: '0.88rem', color: '#94A3B8', lineHeight: 1.6, margin: '0 0 24px' }}>
-              Report road defects, potholes, streetlights, sanitation, or water issues. Features automatic YOLOv11 AI defect verification, GPS road snapping, and offline sync.
+              Report road defects, potholes, streetlights, sanitation, or water issues. Features automatic AI defect verification, GPS road snapping, and offline sync.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 32 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.82rem', color: '#CBD5E1' }}>
-                <span style={{ color: '#38BDF8' }}>✓</span> Instant Photo Defect Scan (YOLOv11 AI)
+                <span style={{ color: '#38BDF8' }}>✓</span> Instant Photo Defect Scan (AI Verified)
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.82rem', color: '#CBD5E1' }}>
                 <span style={{ color: '#38BDF8' }}>✓</span> GPS Road Snapping & Kerala Ward Resolution
@@ -312,7 +312,7 @@ export default function PortalGatewayPage({ setView, officer, isOnline }: Portal
         lineHeight: 1.8,
       }}>
         Nagar Nivaran Public Works & Statutory Grievance Redressal Architecture<br />
-        <span style={{ color: '#94A3B8' }}>Microservices:</span> YOLOv11 Computer Vision (:8001) · PostGIS Spatial Engine (:8003) · Legal RAG Hybrid Routing (:8000)
+        <span style={{ color: '#94A3B8' }}>Integrated Systems:</span> Automated Visual Verification · Kerala Spatial GIS Network · Statutory Legal Routing
       </div>
     </div>
   );

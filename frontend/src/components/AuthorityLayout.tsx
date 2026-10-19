@@ -20,7 +20,7 @@ const AUTH_NAV: { id: AuthorityTab; icon: string; label: string; badgeCount?: nu
 
 const TAB_TITLE: Record<AuthorityTab, string> = {
   'inbox':       'Grievance Inbox & Triage Queue',
-  'map':         'GIS Spatial Heatmap & PostGIS Clusters (:8003)',
+  'map':         'GIS Spatial Heatmap & Ward Hotspot Clusters',
   'work-orders': 'Work Orders & Field Repair Dispatches',
   'analytics':   'Statutory Governance Analytics & Performance',
 };
