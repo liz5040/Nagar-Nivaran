@@ -1,45 +1,70 @@
-# ============================================================
-#  Nagar Nivaran - Start All Services
-#  Run this from the project root:  .\start-all.ps1
-# ============================================================
+$root       = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$venvPython = "$root\venv\Scripts\python.exe"
+$venvPip    = "$root\venv\Scripts\pip.exe"
 
 Write-Host ""
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "   Nagar Nivaran - Starting all services" -ForegroundColor Cyan
+Write-Host "  Nagar Nivaran - Launching full stack" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
-$root = Split-Path -Parent $MyInvocation.MyCommand.Definition
-
-# 1. Frontend  (http://localhost:5173)
-Write-Host "[1/4] Starting Frontend..." -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\frontend'; npm install; npm run dev"
-
+# 1. Backend  (port 8001)
+Write-Host "[1/5] Backend API  -> http://localhost:8001" -ForegroundColor Green
+$cmd1 = "cd '$root'; & '$venvPip' install -r backend\requirements.txt -q; & '$venvPython' -m uvicorn backend.main:app --host 0.0.0.0 --port 8001 --reload"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $cmd1
 Start-Sleep -Seconds 2
 
-# 2. GIS Service  (http://localhost:8003)
-Write-Host "[2/4] Starting GIS Service..." -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\gis-service'; pip install -r requirements.txt -q; python -m uvicorn main:app --port 8003 --reload"
-
+# 2. CV Service  (port 8002)
+Write-Host "[2/5] CV Service   -> http://localhost:8002" -ForegroundColor Green
+$cmd2 = "cd '$root\cv-service'; & '$venvPip' install -r requirements.txt -q; & '$venvPython' -m uvicorn main:app --host 0.0.0.0 --port 8002 --reload"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $cmd2
 Start-Sleep -Seconds 2
 
-# 3. CV Service  (http://localhost:8001)
-Write-Host "[3/4] Starting CV Service..." -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\cv-service'; pip install -r requirements.txt -q; python -m uvicorn main:app --port 8001 --reload"
-
+# 3. GIS Service  (port 8003)
+Write-Host "[3/5] GIS Service  -> http://localhost:8003" -ForegroundColor Green
+$cmd3 = "cd '$root\gis-service'; & '$venvPip' install -r requirements.txt -q; & '$venvPython' -m uvicorn main:app --host 0.0.0.0 --port 8003 --reload"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $cmd3
 Start-Sleep -Seconds 2
 
-# 4. RAG Service  (http://localhost:8000)
-Write-Host "[4/4] Starting RAG Service..." -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\rag-service'; pip install -r requirements.txt -q; python -m uvicorn app.main:app --port 8000 --reload"
+# 4. RAG Service  (port 8000)
+Write-Host "[4/5] RAG Service  -> http://localhost:8000" -ForegroundColor Green
+$cmd4 = "cd '$root\rag-service'; & '$venvPip' install -r requirements.txt -q; & '$venvPython' -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $cmd4
+Start-Sleep -Seconds 2
+
+# 5. Frontend  (port 5173)
+Write-Host "[5/5] Frontend UI  -> http://localhost:5173" -ForegroundColor Green
+$cmd5 = "cd '$root\frontend'; npm install; npm run dev"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $cmd5
+Start-Sleep -Seconds 3
+
+# Wait for backend health then open browser
+Write-Host ""
+Write-Host "  Waiting for backend to be ready..." -ForegroundColor DarkGray
+$maxWait = 60
+$waited  = 0
+while ($waited -lt $maxWait) {
+    try {
+        Invoke-RestMethod -Uri "http://localhost:8001/health" -ErrorAction Stop | Out-Null
+        Write-Host "  Backend is ready!" -ForegroundColor Green
+        break
+    } catch {
+        Start-Sleep -Seconds 2
+        $waited += 2
+        Write-Host "  ... $waited s" -ForegroundColor DarkGray
+    }
+}
 
 Write-Host ""
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  All services launching in new windows!" -ForegroundColor Cyan
+Write-Host "  All services started!" -ForegroundColor Green
 Write-Host ""
-Write-Host "  Frontend  ->  http://localhost:5173" -ForegroundColor Yellow
-Write-Host "  RAG       ->  http://localhost:8000" -ForegroundColor Yellow
-Write-Host "  CV        ->  http://localhost:8001" -ForegroundColor Yellow
-Write-Host "  GIS       ->  http://localhost:8003" -ForegroundColor Yellow
+Write-Host "  Frontend  ->  http://localhost:5173"     -ForegroundColor White
+Write-Host "  Backend   ->  http://localhost:8001/docs" -ForegroundColor White
+Write-Host "  CV        ->  http://localhost:8002/docs" -ForegroundColor White
+Write-Host "  GIS       ->  http://localhost:8003/docs" -ForegroundColor White
+Write-Host "  RAG       ->  http://localhost:8000/docs" -ForegroundColor White
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
+
+Start-Process "http://localhost:5173"

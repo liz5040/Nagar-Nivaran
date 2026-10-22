@@ -1,12 +1,29 @@
-from fastapi import FastAPI, File, UploadFile, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from ultralytics import YOLO
-from PIL import Image, UnidentifiedImageError
+"""
+backend/main.py  –  Nagar Nivaran Orchestrator API
+====================================================
+Single entry‑point for the frontend.  Internally fans out to:
+  • CV Service  (http://localhost:8002) – YOLO pothole detection
+  • GIS Service (http://localhost:8003) – jurisdiction / ward lookup
+  • RAG Service (http://localhost:8000) – statutory legal routing
+
+The frontend only needs to talk to this one service on port 8001.
+"""
+
 import io
+import httpx
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form
+from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image, UnidentifiedImageError
+from typing import Optional
 
-app = FastAPI(title="Nagar Nivaran AI API")
+# ── Service URLs ──────────────────────────────────────────────────────────────
+CV_URL  = "http://localhost:8002"
+GIS_URL = "http://localhost:8003"
+RAG_URL = "http://localhost:8000"
 
-# Allow React frontend to communicate with FastAPI
+# ── App ───────────────────────────────────────────────────────────────────────
+app = FastAPI(title="Nagar Nivaran – Orchestrator API", version="2.0.0")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -15,87 +32,139 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load trained YOLO11 model
-model = YOLO(
-    r"C:\Nagar Nivaran\runs\detect\train-2\weights\best.pt"
-)
-
-
+# ── Health ────────────────────────────────────────────────────────────────────
 @app.get("/")
-def home():
-    return {
-        "message": "Nagar Nivaran AI API is running"
-    }
+def root():
+    return {"message": "Nagar Nivaran Orchestrator is running"}
 
 
-@app.post("/detect")
-async def detect(file: UploadFile = File(...)):
+@app.get("/health")
+async def health():
+    """Ping all downstream services and report their status."""
+    statuses = {}
+    async with httpx.AsyncClient(timeout=3.0) as client:
+        for name, url in [("cv", CV_URL), ("gis", GIS_URL), ("rag", RAG_URL)]:
+            try:
+                r = await client.get(f"{url}/health")
+                statuses[name] = "ok" if r.status_code == 200 else f"http-{r.status_code}"
+            except Exception as e:
+                statuses[name] = f"offline ({type(e).__name__})"
+    return {"status": "ok", "services": statuses}
 
-    # Check that a file was uploaded
-    if not file:
-        raise HTTPException(
-            status_code=400,
-            detail="No file was uploaded."
-        )
 
-    # Check file type
-    allowed_types = [
-        "image/jpeg",
-        "image/png",
-        "image/jpg",
-        "image/webp"
-    ]
+# ── Main orchestrated endpoint ────────────────────────────────────────────────
+@app.post("/report")
+async def create_report(
+    file: UploadFile = File(...),
+    lat: Optional[float] = Form(None),
+    lon: Optional[float] = Form(None),
+    issue_type: Optional[str] = Form(None),
+    description: Optional[str] = Form(""),
+):
+    """
+    Full Nagar Nivaran report pipeline:
+      1. Validate the uploaded image.
+      2. Call CV service  → get detection result (detected, severity, confidence).
+      3. Call GIS service → get jurisdiction (local body, ward, agency).
+      4. Call RAG service → get legal routing (authority, action plan, citations).
+      5. Return a single unified JSON with all results.
+    """
 
+    # 1. Validate image ────────────────────────────────────────────────────────
+    allowed_types = {"image/jpeg", "image/png", "image/jpg", "image/webp"}
     if file.content_type not in allowed_types:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid file type: {file.content_type}. Please upload JPG, JPEG, PNG, or WEBP."
-        )
+        raise HTTPException(status_code=400, detail="Please upload a JPG, PNG, or WEBP image.")
 
-    # Read uploaded file
     image_bytes = await file.read()
-
     if not image_bytes:
-        raise HTTPException(
-            status_code=400,
-            detail="The uploaded file is empty."
-        )
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    # Convert uploaded bytes into an image
     try:
-        image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    except UnidentifiedImageError:
-        raise HTTPException(
-            status_code=400,
-            detail="The uploaded file is not a valid image. Please select a JPG, JPEG, PNG, or WEBP image."
+        Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(status_code=400, detail="Invalid image file.")
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+
+        # 2. CV Detection ──────────────────────────────────────────────────────
+        cv_result = {}
+        try:
+            cv_resp = await client.post(
+                f"{CV_URL}/detect",
+                files={"file": (file.filename, image_bytes, file.content_type)},
+            )
+            if cv_resp.status_code == 200:
+                cv_result = cv_resp.json()
+            else:
+                cv_result = {"error": f"CV service returned HTTP {cv_resp.status_code}"}
+        except Exception as e:
+            cv_result = {"error": f"CV service unreachable: {type(e).__name__}"}
+
+        # If CV auto-detected an issue type, prefer it
+        detected_issue = (
+            cv_result.get("issue_type")
+            or issue_type
+            or "Pothole"
         )
 
-    # Run YOLO detection
-    results = model(image)
-    result = results[0]
+        # 3. GIS Jurisdiction ──────────────────────────────────────────────────
+        gis_result = {}
+        if lat is not None and lon is not None:
+            try:
+                gis_resp = await client.post(
+                    f"{GIS_URL}/locate",
+                    json={"lat": lat, "lon": lon},
+                )
+                if gis_resp.status_code == 200:
+                    gis_result = gis_resp.json()
+                else:
+                    gis_result = {"error": f"GIS service returned HTTP {gis_resp.status_code}"}
+            except Exception as e:
+                gis_result = {"error": f"GIS service unreachable: {type(e).__name__}"}
 
-    detections = []
+        # 4. RAG Legal Routing ─────────────────────────────────────────────────
+        rag_result = {}
+        try:
+            rag_resp = await client.post(
+                f"{RAG_URL}/route",
+                json={
+                    "query": description or f"Civic issue regarding {detected_issue}",
+                    "issue_type": detected_issue.lower().replace(" ", ""),
+                    "k": 5,
+                },
+            )
+            if rag_resp.status_code == 200:
+                rag_result = rag_resp.json()
+            else:
+                rag_result = {"error": f"RAG service returned HTTP {rag_resp.status_code}"}
+        except Exception as e:
+            rag_result = {"error": f"RAG service unreachable: {type(e).__name__}"}
 
-    for box in result.boxes:
-
-        x1, y1, x2, y2 = box.xyxy[0].tolist()
-
-        confidence = float(box.conf[0])
-        class_id = int(box.cls[0])
-
-        detections.append({
-            "class": model.names[class_id],
-            "confidence": round(confidence, 4),
-            "box": {
-                "x1": round(x1, 2),
-                "y1": round(y1, 2),
-                "x2": round(x2, 2),
-                "y2": round(y2, 2)
-            }
-        })
-
+    # 5. Unified response ──────────────────────────────────────────────────────
     return {
-        "issue": "pothole",
-        "count": len(detections),
-        "detections": detections
+        "status": "received",
+        "issue_type": detected_issue,
+        "description": description,
+        "location": {"lat": lat, "lon": lon},
+        "cv": cv_result,
+        "gis": gis_result,
+        "rag": rag_result,
     }
+
+
+# ── Legacy /detect endpoint (keep existing frontend calls working) ─────────────
+@app.post("/detect")
+async def detect_legacy(file: UploadFile = File(...)):
+    """
+    Backwards‑compatible endpoint.  Proxies straight to the CV service.
+    """
+    image_bytes = await file.read()
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        try:
+            r = await client.post(
+                f"{CV_URL}/detect",
+                files={"file": (file.filename, image_bytes, file.content_type)},
+            )
+            return r.json()
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"CV service unreachable: {e}")

@@ -1,0 +1,7 @@
+path: C:/Nagar Nivaran/cv-service/dataset
+train: train/images
+val: valid/images
+test: test/images
+
+names:
+  0: pothole

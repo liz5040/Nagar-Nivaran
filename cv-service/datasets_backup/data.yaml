@@ -1,0 +1,10 @@
+path: C:/Nagar Nivaran/cv-service/datasets
+train: train/images
+val: val/images
+test: test/images
+
+nc: 3
+names:
+  0: pothole
+  1: garbage_dump
+  2: streetlight_issue

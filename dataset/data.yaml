@@ -1,13 +1,7 @@
-train: ../train/images
-val: ../valid/images
-test: ../test/images
+﻿train: C:/Nagar Nivaran/dataset/train/images
+val: C:/Nagar Nivaran/dataset/valid/images
+test: C:/Nagar Nivaran/dataset/test/images
 
 nc: 1
-names: ['pothole']
-
-roboflow:
-  workspace: brad-dwyer
-  project: pothole-voxrl
-  version: 1
-  license: ODbL v1.0
-  url: https://universe.roboflow.com/brad-dwyer/pothole-voxrl/dataset/1
+names:
+  0: pothole

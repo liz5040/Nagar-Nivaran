@@ -1,79 +1,119 @@
+"""
+cv-service/tests/test_image_quality.py
+
+Pytest unit tests for the CV image quality gate.
+Tests sharp, blurred, dark, overexposed, and tiny images generated programmatically.
+"""
+
+import io
+import sys
 import os
-import cv2
+import pytest
 import numpy as np
+import cv2
+from fastapi.testclient import TestClient
 
-# Configurable thresholds via environment variables (with default fallbacks)
-BLUR_THRESHOLD = float(os.getenv("QUALITY_BLUR_THRESHOLD", "100.0"))
-DARK_THRESHOLD = float(os.getenv("QUALITY_DARK_THRESHOLD", "40.0"))
-BRIGHT_THRESHOLD = float(os.getenv("QUALITY_BRIGHT_THRESHOLD", "230.0"))
-MIN_DIMENSION_PX = int(os.getenv("QUALITY_MIN_DIMENSION_PX", "320"))
+# Ensure cv-service is on sys.path
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+SERVICE_DIR = os.path.dirname(CURRENT_DIR)
+if SERVICE_DIR not in sys.path:
+    sys.path.insert(0, SERVICE_DIR)
+
+from image_quality import check_image_quality, QualityThresholds
+from main import app
 
 
-def check_image_quality(image: np.ndarray) -> dict:
-    """
-    Checks the quality of an input BGR image array against pre-defined thresholds.
-    
-    Returns a dictionary containing:
-    - ok (bool): True if image passes all checks, False otherwise.
-    - reason (str | None): Reason for rejection ("too_small", "blurry", "too_dark", "overexposed", or None).
-    - blur_score (float): Variance of Laplacian score.
-    - brightness (float): Mean intensity of grayscale image.
-    - message (str): User-friendly message explaining the status.
-    """
-    if image is None or not isinstance(image, np.ndarray):
-        raise ValueError("Invalid image input provided.")
+@pytest.fixture
+def sample_sharp_image():
+    """Generates a high-contrast 640x640 checkerboard pattern with sharp edges."""
+    img = np.zeros((640, 640, 3), dtype=np.uint8)
+    for i in range(0, 640, 32):
+        for j in range(0, 640, 32):
+            val = 200 if ((i // 32) + (j // 32)) % 2 == 0 else 80
+            img[i:i + 32, j:j + 32] = val
+    return img
 
-    height, width = image.shape[:2]
-    min_side = min(height, width)
 
-    # 1. Dimension Check
-    if min_side < MIN_DIMENSION_PX:
-        return {
-            "ok": False,
-            "reason": "too_small",
-            "blur_score": 0.0,
-            "brightness": 0.0,
-            "message": f"Photo resolution is too small. Minimum dimension is {MIN_DIMENSION_PX}px."
-        }
+def test_sharp_image_passes(sample_sharp_image):
+    """Normal sharp image passes the quality gate."""
+    res = check_image_quality(sample_sharp_image)
+    assert res["ok"] is True
+    assert res["reason"] is None
+    assert res["blur_score"] >= 100.0
+    assert 40.0 <= res["brightness"] <= 230.0
 
-    # Convert BGR image to grayscale for quality evaluation
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-    # 2. Blur Check (Variance of Laplacian)
-    blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-    if blur_score < BLUR_THRESHOLD:
-        return {
-            "ok": False,
-            "reason": "blurry",
-            "blur_score": blur_score,
-            "brightness": float(np.mean(gray)),
-            "message": "Photo is too blurry. Please retake a sharper photo."
-        }
+def test_blurred_image_rejected(sample_sharp_image):
+    """Gaussian-blurred copy is rejected as blurry."""
+    blurred = cv2.GaussianBlur(sample_sharp_image, (51, 51), 15)
+    res = check_image_quality(blurred)
+    assert res["ok"] is False
+    assert res["reason"] == "blurry"
+    assert res["blur_score"] < 100.0
 
-    # 3. Brightness Checks
-    brightness = float(np.mean(gray))
-    if brightness < DARK_THRESHOLD:
-        return {
-            "ok": False,
-            "reason": "too_dark",
-            "blur_score": blur_score,
-            "brightness": brightness,
-            "message": "Photo is too dark. Please take the photo in better lighting."
-        }
 
-    if brightness > BRIGHT_THRESHOLD:
-        return {
-            "ok": False,
-            "reason": "overexposed",
-            "blur_score": blur_score,
-            "brightness": brightness,
-            "message": "Photo is overexposed or too bright. Please retake it."
-        }
+def test_dark_image_rejected(sample_sharp_image):
+    """Darkened copy (brightness < 40) is rejected as too_dark."""
+    dark = (sample_sharp_image * 0.1).astype(np.uint8)
+    res = check_image_quality(dark)
+    assert res["ok"] is False
+    assert res["reason"] == "too_dark"
+    assert res["brightness"] < 40.0
 
-    return {
-        "ok": True,
-        "reason": None,
-        "blur_score": blur_score,
-        "brightness": brightness,
-        "message": "Photo quality is sufficient."
-    }
+
+def test_overexposed_image_rejected(sample_sharp_image):
+    """Overexposed image (brightness > 230) is rejected as overexposed."""
+    bright = np.full((640, 640, 3), 245, dtype=np.uint8)
+    res = check_image_quality(bright)
+    assert res["ok"] is False
+    assert res["reason"] == "overexposed"
+    assert res["brightness"] > 230.0
+
+
+def test_tiny_image_rejected(sample_sharp_image):
+    """Tiny image (shorter side < 320 px) is rejected as too_small."""
+    tiny = cv2.resize(sample_sharp_image, (200, 200))
+    res = check_image_quality(tiny)
+    assert res["ok"] is False
+    assert res["reason"] == "too_small"
+
+
+def test_api_rejection_skips_yolo(sample_sharp_image):
+    """API skips YOLO and returns quality_rejected=True when image is blurry."""
+    blurred = cv2.GaussianBlur(sample_sharp_image, (51, 51), 15)
+    _, encoded = cv2.imencode(".jpg", blurred)
+
+    client = TestClient(app)
+    response = client.post(
+        "/detect",
+        files={"file": ("blurred.jpg", io.BytesIO(encoded.tobytes()), "image/jpeg")}
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["quality_rejected"] is True
+    assert data["reason"] == "blurry"
+    assert data["detected"] is False
+    assert "quality_metrics" in data
+    assert "blur_score" in data
+    assert "brightness" in data
+
+
+def test_api_accepts_sharp_image(sample_sharp_image):
+    """API accepts sharp image and includes quality metrics alongside detection fields."""
+    _, encoded = cv2.imencode(".jpg", sample_sharp_image)
+
+    client = TestClient(app)
+    response = client.post(
+        "/detect",
+        files={"file": ("sharp.jpg", io.BytesIO(encoded.tobytes()), "image/jpeg")}
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["quality_rejected"] is False
+    assert data["reason"] is None
+    assert "detected" in data
+    assert "severity" in data
+    assert "confidence" in data
+    assert "quality_metrics" in data

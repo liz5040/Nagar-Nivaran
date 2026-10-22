@@ -1,0 +1,9 @@
+Set-Content -Path "datasets\data.yaml" -Value 'train: train/images
+val: valid/images
+test: test/images
+
+nc: 3
+names:
+  0: pothole
+  1: garbage_dump
+  2: streetlight_issue'
