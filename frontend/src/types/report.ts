@@ -65,6 +65,8 @@ export interface GISJurisdictionResult {
   lsgi_code?: string;
   district?: string;
   ward?: GISWard | string | null;
+  locality?: string;
+  formatted_address?: string;
   road?: GISRoadContext | null;
   nearest_critical_poi?: GISCriticalPOI | null;
   is_critical_zone?: boolean;
