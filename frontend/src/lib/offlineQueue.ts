@@ -21,7 +21,7 @@ function writeStorage<T>(key: string, data: T[]): void {
     try {
       // Strip large image payloads from older reports to preserve tickets & metadata
       const pruned = data.map((item: any, idx) => {
-        if (idx > 0 && item.imageBase64) {
+        if (idx > 2 && item.imageBase64) {
           return { ...item, imageBase64: '' };
         }
         return item;
@@ -44,8 +44,14 @@ export function getAllReports(): ReportSchema[] {
     if (!map.has(r.id)) {
       map.set(r.id, r);
     } else {
-      // Merge newer state if queue has it
-      map.set(r.id, { ...map.get(r.id)!, ...r });
+      const prev = map.get(r.id)!;
+      map.set(r.id, {
+        ...prev,
+        ...r,
+        // Guarantee photo is never overwritten if queue item has empty imageBase64
+        imageBase64: r.imageBase64 || prev.imageBase64 || '',
+        afterPhotoBase64: r.afterPhotoBase64 || prev.afterPhotoBase64,
+      });
     }
   }
 

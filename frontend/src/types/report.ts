@@ -232,14 +232,22 @@ export interface ReportSchema {
 export function formatImageSrc(img?: string | null): string | undefined {
   if (!img || !img.trim()) return undefined;
   const trimmed = img.trim();
-  if (
-    trimmed.startsWith('data:') ||
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('blob:') ||
-    trimmed.startsWith('/')
-  ) {
+
+  // Already a data URI or blob URL
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
     return trimmed;
   }
+
+  // Absolute HTTP/HTTPS URL
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+
+  // Static web asset paths (e.g. '/kerala-hero.jpg', '/favicon.ico')
+  if (trimmed.startsWith('/') && trimmed.length < 256 && /\.(jpe?g|png|webp|svg|gif|ico)$/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Base64 string (including JPEG raw base64 starting with '/9j/' or any other base64 payload)
   return `data:image/jpeg;base64,${trimmed}`;
 }
