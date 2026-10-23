@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import type { View } from '../App';
 import { getAllReports, syncQueuedReports } from '../lib/offlineQueue';
 import { formatWard } from '../lib/gisService';
-import type { ReportSchema } from '../types/report';
+import { formatImageSrc, type ReportSchema } from '../types/report';
 import type { CitizenUser } from '../types/citizen';
 import { confirmResolution, reopenComplaint, getCurrentCitizen } from '../lib/citizenAuthService';
 
@@ -464,7 +464,7 @@ function ReportCardItem({
 
   const sevKey = cv.severity || 'HIGH';
   const sev = SEVERITY_CONFIG[sevKey] || SEVERITY_CONFIG.HIGH;
-  const imgSrc = report.imageBase64 ? `data:image/jpeg;base64,${report.imageBase64}` : null;
+  const imgSrc = formatImageSrc(report.imageBase64);
 
   // Lifecycle Timeline Steps — driven by actual stage
   const stage = report.stage || 'REPORTED';
@@ -948,9 +948,9 @@ function ReportCardItem({
                         overflow: 'hidden',
                       }}
                     >
-                      {report.afterPhotoBase64 ? (
+                      {formatImageSrc(report.afterPhotoBase64) ? (
                         <img
-                          src={report.afterPhotoBase64}
+                          src={formatImageSrc(report.afterPhotoBase64)}
                           alt="After"
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />

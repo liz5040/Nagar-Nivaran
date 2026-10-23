@@ -319,6 +319,15 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
       let base64 = '';
       if (photo) {
         base64 = await compressImageToBase64(photo);
+      } else if (photoURL) {
+        try {
+          const resp = await fetch(photoURL);
+          const blob = await resp.blob();
+          const file = new File([blob], 'photo.jpg', { type: blob.type || 'image/jpeg' });
+          base64 = await compressImageToBase64(file);
+        } catch (e) {
+          console.warn('Could not extract file from photoURL in handleSubmit:', e);
+        }
       }
 
       let finalDescription = description.trim();

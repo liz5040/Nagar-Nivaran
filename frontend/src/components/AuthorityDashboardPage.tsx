@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { OfficerUser } from '../types/officer';
-import type { ReportSchema, WorkOrder, ConflictReason } from '../types/report';
+import { formatImageSrc, type ReportSchema, type WorkOrder, type ConflictReason } from '../types/report';
 import { getAllReports } from '../lib/offlineQueue';
 import {
   getAllWorkOrders,
@@ -228,8 +228,8 @@ function IssueRow({
             fontSize: '1.4rem',
           }}
         >
-          {report.imageBase64 ? (
-            <img src={report.imageBase64} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          {formatImageSrc(report.imageBase64) ? (
+            <img src={formatImageSrc(report.imageBase64)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           ) : (
             '🕳️'
           )}
@@ -419,9 +419,9 @@ function IssueDetail({
           <div style={{ fontSize: '.68rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: 6 }}>
             Reported Photo Evidence
           </div>
-          {report.imageBase64 ? (
+          {formatImageSrc(report.imageBase64) ? (
             <div style={{ height: 160, borderRadius: 10, overflow: 'hidden', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
-              <img src={report.imageBase64} alt="Complaint" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src={formatImageSrc(report.imageBase64)} alt="Complaint" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
           ) : (
             <div style={{ height: 100, borderRadius: 10, background: '#F8FAFC', border: '1px dashed #CBD5E1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94A3B8', fontSize: '.78rem' }}>
@@ -550,9 +550,9 @@ function IssueDetail({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
               <div>
                 <div style={{ fontSize: '.62rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>BEFORE</div>
-                {report.imageBase64 ? (
+                {formatImageSrc(report.imageBase64) ? (
                   <div style={{ height: 80, borderRadius: 6, overflow: 'hidden', border: '1px solid #CBD5E1' }}>
-                    <img src={report.imageBase64} alt="Before" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={formatImageSrc(report.imageBase64)} alt="Before" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   </div>
                 ) : (
                   <div style={{ height: 80, borderRadius: 6, background: '#F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.68rem', color: '#94A3B8' }}>No photo</div>
@@ -560,9 +560,9 @@ function IssueDetail({
               </div>
               <div>
                 <div style={{ fontSize: '.62rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>AFTER (Repair)</div>
-                {report.afterPhotoBase64 ? (
+                {formatImageSrc(report.afterPhotoBase64) ? (
                   <div style={{ height: 80, borderRadius: 6, overflow: 'hidden', border: `1.5px solid ${report.cvRepairVerification?.verified ? '#16A34A' : '#CBD5E1'}` }}>
-                    <img src={report.afterPhotoBase64} alt="After" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={formatImageSrc(report.afterPhotoBase64)} alt="After" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   </div>
                 ) : (
                   <div style={{ height: 80, borderRadius: 6, background: '#F8FAFC', border: '1px dashed #CBD5E1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.68rem', color: '#94A3B8' }}>Pending upload</div>
@@ -738,12 +738,41 @@ function ActionModal({
   const afterPhotoRef = useRef<HTMLInputElement>(null);
 
   async function handleAfterPhoto(file: File) {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setAfterPhoto(e.target?.result as string);
-      setCvResult(null); // reset previous result when new photo chosen
-    };
-    reader.readAsDataURL(file);
+    try {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const rawUrl = (e.target?.result as string) || '';
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 800;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxW) {
+            h = Math.round((h * maxW) / w);
+            w = maxW;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w, h);
+            setAfterPhoto(canvas.toDataURL('image/jpeg', 0.75));
+          } else {
+            setAfterPhoto(rawUrl);
+          }
+          setCvResult(null);
+        };
+        img.onerror = () => {
+          setAfterPhoto(rawUrl);
+          setCvResult(null);
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    } catch {
+      // fallback
+    }
   }
 
   async function analyseWithCV() {
@@ -754,7 +783,7 @@ function ActionModal({
       // Convert base64 strings to Blobs for multipart upload
       function b64toBlob(b64: string, mime = 'image/jpeg'): Blob {
         const arr = b64.split(',');
-        const bstr = atob(arr[arr.length - 1]);
+        const bstr = atob(arr[arr.length - 1].trim());
         const bytes = new Uint8Array(bstr.length);
         for (let i = 0; i < bstr.length; i++) bytes[i] = bstr.charCodeAt(i);
         return new Blob([bytes], { type: mime });
@@ -973,9 +1002,9 @@ function ActionModal({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
                   <div style={{ fontSize: '.65rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>BEFORE (Citizen Photo)</div>
-                  {report.imageBase64 ? (
+                  {formatImageSrc(report.imageBase64) ? (
                     <div style={{ height: 90, borderRadius: 6, overflow: 'hidden', border: '1px solid #CBD5E1' }}>
-                      <img src={report.imageBase64} alt="Before" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={formatImageSrc(report.imageBase64)} alt="Before" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </div>
                   ) : (
                     <div style={{ height: 90, borderRadius: 6, background: '#F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.72rem', color: '#94A3B8' }}>No photo</div>
@@ -983,9 +1012,9 @@ function ActionModal({
                 </div>
                 <div>
                   <div style={{ fontSize: '.65rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>AFTER (Upload here)</div>
-                  {afterPhoto ? (
+                  {formatImageSrc(afterPhoto) ? (
                     <div style={{ height: 90, borderRadius: 6, overflow: 'hidden', border: `1.5px solid ${cvResult?.verified ? '#16A34A' : cvResult ? '#DC2626' : '#CBD5E1'}` }}>
-                      <img src={afterPhoto} alt="After" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={formatImageSrc(afterPhoto)} alt="After" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </div>
                   ) : (
                     <div style={{ height: 90, borderRadius: 6, background: '#F8FAFC', border: '2px dashed #CBD5E1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.72rem', color: '#94A3B8', cursor: 'pointer' }}

@@ -225,3 +225,21 @@ export interface ReportSchema {
   citizenReopenReason?: string | null;
   citizenReopenedAt?: string | null;
 }
+
+/**
+ * Ensures an image string (raw base64, data-URI, or URL) can be safely rendered in an <img src="..." />
+ */
+export function formatImageSrc(img?: string | null): string | undefined {
+  if (!img || !img.trim()) return undefined;
+  const trimmed = img.trim();
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('/')
+  ) {
+    return trimmed;
+  }
+  return `data:image/jpeg;base64,${trimmed}`;
+}
