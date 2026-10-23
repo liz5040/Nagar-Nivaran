@@ -9,7 +9,16 @@ export type LifecycleStage =
   | 'ROUTED'
   | 'ASSIGNED'
   | 'IN_PROGRESS'
-  | 'RESOLVED';
+  | 'RESOLVED'
+  | 'CONFLICT'
+  | 'REOPENED';
+
+export type ConflictReason =
+  | 'wrong_agency'
+  | 'boundary_dispute'
+  | 'duplicate_jurisdiction'
+  | 'incomplete_info'
+  | 'other';
 
 export interface ReportLocation {
   latitude: number;
@@ -116,6 +125,44 @@ export interface DuplicateCheckResult {
   matches: DuplicateMatchItem[];
 }
 
+export interface AuditEntry {
+  timestamp: string;
+  officerId: string;
+  officerName: string;
+  department: string;
+  action: string;         // 'ACCEPTED' | 'REASSIGNED' | 'CONFLICT_FLAGGED' | 'WORK_ORDER_CREATED' | 'IN_PROGRESS' | 'RESOLVED' | 'REOPENED'
+  note?: string;
+  workOrderId?: string;
+  fromDept?: string;
+  toDept?: string;
+}
+
+export interface WorkOrder {
+  id: string;
+  reportId: string;
+  createdAt: string;
+  createdBy: string;
+  department: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  description: string;
+  assignedContractor?: string;
+  scheduledDate?: string;
+  completedAt?: string;
+  afterPhotoBase64?: string;
+}
+
+export interface JurisdictionConflict {
+  reportId: string;
+  flaggedAt: string;
+  flaggedBy: string;
+  flaggedByDept: string;
+  reason: ConflictReason;
+  note: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolution?: string;
+}
+
 export interface ReportSchema {
   id: string;            // client-generated UUID
   imageBase64: string;   // captured photo base64
@@ -143,4 +190,24 @@ export interface ReportSchema {
     needs_review: boolean;
     engine?: string;
   } | null;
+  // Authority-side fields
+  workOrderId?: string | null;
+  assignedOfficerId?: string | null;
+  assignedOfficerName?: string | null;
+  assignedDept?: string | null;
+  afterPhotoBase64?: string | null;
+  conflictFlag?: JurisdictionConflict | null;
+  audit?: AuditEntry[];
+  citizenReopened?: boolean;
+  resolvedAt?: string | null;
+  // Citizen Identity & Resolution Verification
+  citizenId?: string | null;
+  citizenName?: string | null;
+  citizenPhone?: string | null;
+  citizenConfirmed?: boolean | null;
+  citizenRating?: number | null;
+  citizenFeedback?: string | null;
+  citizenConfirmedAt?: string | null;
+  citizenReopenReason?: string | null;
+  citizenReopenedAt?: string | null;
 }

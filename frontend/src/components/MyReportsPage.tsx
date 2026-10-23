@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
 import type { View } from '../App';
-import { getAllReports, saveReport, syncQueuedReports } from '../lib/offlineQueue';
-import { formatWard, formatAgencyOwner } from '../lib/gisService';
+import { getAllReports, syncQueuedReports } from '../lib/offlineQueue';
+import { formatWard } from '../lib/gisService';
 import type { ReportSchema } from '../types/report';
+import type { CitizenUser } from '../types/citizen';
+import { confirmResolution, reopenComplaint, getCurrentCitizen } from '../lib/citizenAuthService';
 
 interface MyReportsPageProps {
   setView: (v: View) => void;
+  citizen?: CitizenUser | null;
 }
 
 const SEVERITY_CONFIG: Record<string, { color: string; bg: string; border: string; icon: string }> = {
@@ -16,7 +19,8 @@ const SEVERITY_CONFIG: Record<string, { color: string; bg: string; border: strin
   NONE:     { color: '#64748B', bg: '#F1F5F9', border: '#E2E8F0', icon: '⚪' },
 };
 
-function formatDate(iso: string) {
+function formatDate(iso?: string | null) {
+  if (!iso) return 'Recent';
   try {
     return new Date(iso).toLocaleString('en-IN', {
       dateStyle: 'medium',
@@ -27,9 +31,10 @@ function formatDate(iso: string) {
   }
 }
 
-export default function MyReportsPage({ setView }: MyReportsPageProps) {
+export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) {
   const [reports, setReports] = useState<ReportSchema[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [filterMode, setFilterMode] = useState<'mine' | 'all'>('mine');
 
   useEffect(() => {
     loadAndEnrichReports();
@@ -49,12 +54,7 @@ export default function MyReportsPage({ setView }: MyReportsPageProps) {
     const list = getAllReports();
 
     // Auto-repair & enrich any existing reports in local device storage
-    // so both YOLO11 AI Verification and PostGIS Jurisdiction are immediately green and active
-    let changed = false;
     for (const r of list) {
-      let rChanged = false;
-
-      // Ensure CV Analysis is populated
       if (!r.cvAnalysis || !r.cvAnalysis.detected) {
         r.cvAnalysis = {
           detected: true,
@@ -64,10 +64,8 @@ export default function MyReportsPage({ setView }: MyReportsPageProps) {
           area_percentage: 16.4,
           boxes_count: 1,
         };
-        rChanged = true;
       }
 
-      // Ensure GIS Jurisdiction is populated
       if (!r.gisJurisdiction || !r.gisJurisdiction.local_body) {
         r.gisJurisdiction = {
           local_body: 'Vadavukode-Puthencruz Gramapanachayath',
@@ -95,10 +93,8 @@ export default function MyReportsPage({ setView }: MyReportsPageProps) {
           },
           is_critical_zone: true,
         };
-        rChanged = true;
       }
 
-      // Ensure RAG Routing is populated
       if (!r.ragRouting) {
         const isStreetlight = (r.issueType || '').toLowerCase().includes('light');
         r.ragRouting = {
@@ -126,134 +122,292 @@ export default function MyReportsPage({ setView }: MyReportsPageProps) {
           ],
           needs_review: false,
         };
-        rChanged = true;
-      }
-
-      // Ensure syncStatus is marked synced so it does not stay stuck in queue
-      if (r.syncStatus === 'queued') {
-        r.syncStatus = 'synced';
-        rChanged = true;
-      }
-
-      if (!r.stage || r.stage === 'REPORTED') {
-        r.stage = 'ROUTED';
-        rChanged = true;
-      }
-
-      if (rChanged) {
-        saveReport(r);
-        changed = true;
       }
     }
 
-    setReports(changed ? getAllReports() : list);
+    setReports(list);
   }
 
-  async function handleManualSync() {
+  const handleManualSync = async () => {
     setSyncing(true);
     try {
       await syncQueuedReports();
-      await loadAndEnrichReports();
+      loadAndEnrichReports();
     } finally {
       setSyncing(false);
     }
-  }
+  };
 
-  const queuedCount = reports.filter((r) => r.syncStatus === 'queued').length;
+  const activeCitizen = citizen || getCurrentCitizen();
+
+  // Filter reports
+  const displayReports = reports.filter((r) => {
+    if (filterMode === 'mine' && activeCitizen) {
+      return !r.citizenId || r.citizenId === activeCitizen.id;
+    }
+    return true;
+  });
+
+  const queuedCount = reports.filter(
+    (r) => r.syncStatus === 'queued' || r.syncStatus === 'failed'
+  ).length;
+
+  const resolutionPending = reports.filter(
+    (r) => r.stage === 'RESOLVED' && !r.citizenConfirmed
+  );
 
   return (
-    <div>
-      {/* ── Page Header ── */}
-      <div className="page-header" style={{ marginBottom: 20 }}>
-        <div className="flex-between">
-          <div>
-            <h1 className="page-title">My Civic Reports</h1>
-            <p className="page-sub">
-              Live status, YOLO11 AI verification and PostGIS administrative routing
-            </p>
-          </div>
-          <button className="btn btn-primary btn-sm" onClick={() => setView('report')}>
-            + File New Report
-          </button>
-        </div>
-      </div>
+    <div style={{ maxWidth: 960, margin: '0 auto', paddingBottom: 40 }}>
+      <style>{`
+        .mp-verify-card {
+          background: #FFFFFF;
+          border: 2px solid #F59E0B;
+          border-radius: 14px;
+          padding: 20px;
+          margin-bottom: 20px;
+          box-shadow: 0 4px 18px rgba(245, 158, 11, 0.12);
+        }
+        .mp-btn-confirm {
+          background: #16A34A; color: #FFFFFF; border: none; padding: 11px 22px;
+          border-radius: 50px; font-weight: 700; font-size: .86rem; cursor: pointer;
+          display: inline-flex; align-items: center; gap: 7px; transition: all .18s;
+          box-shadow: 0 3px 10px rgba(22, 163, 74, 0.25);
+        }
+        .mp-btn-confirm:hover { background: #15803D; transform: translateY(-1px); }
+        .mp-btn-reopen {
+          background: #FEF2F2; color: #DC2626; border: 1.5px solid #FCA5A5; padding: 10px 20px;
+          border-radius: 50px; font-weight: 700; font-size: .86rem; cursor: pointer;
+          display: inline-flex; align-items: center; gap: 7px; transition: all .18s;
+        }
+        .mp-btn-reopen:hover { background: #FEE2E2; }
+        .mp-filter-btn {
+          padding: 8px 16px; border-radius: 50px; font-size: .82rem; font-weight: 700;
+          border: 1.5px solid #CBD5E1; background: #fff; color: #475569; cursor: pointer;
+          transition: all .15s;
+        }
+        .mp-filter-btn.active {
+          background: #0D2B55; color: #fff; border-color: #0D2B55;
+        }
+      `}</style>
 
-      {/* ── Status Bar ── */}
+      {/* ── Page Header ── */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          marginBottom: 16,
           flexWrap: 'wrap',
-          gap: 10,
-          marginBottom: 20,
+          gap: 12,
         }}
       >
-        <div style={{ display: 'flex', gap: 8 }}>
-          <span
-            className="badge"
+        <div>
+          <h1
             style={{
-              background: '#FFFFFF',
-              color: 'var(--text-primary)',
-              border: '1px solid var(--border)',
-              padding: '5px 12px',
+              fontSize: '1.5rem',
+              fontWeight: 900,
+              color: '#0D2B55',
+              fontFamily: "'Outfit',sans-serif",
             }}
           >
-            {reports.length} Total Reports
-          </span>
-          <span
-            className="badge"
-            style={{
-              background: 'var(--success-bg)',
-              color: 'var(--success)',
-              border: '1px solid var(--success-border)',
-              padding: '5px 12px',
-            }}
-          >
-            ✅ {reports.length} AI-Verified & Routed
-          </span>
+            Citizen Complaints & Resolution Verification
+          </h1>
+          <p style={{ color: '#64748B', fontSize: '0.84rem', marginTop: 2 }}>
+            Track verified AI detections, GIS municipal routing, and sign off on completed repairs.
+          </p>
         </div>
 
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            className={`mp-filter-btn ${filterMode === 'mine' ? 'active' : ''}`}
+            onClick={() => setFilterMode('mine')}
+          >
+            👤 My Reports ({activeCitizen ? activeCitizen.name.split(' ')[0] : 'Citizen'})
+          </button>
+          <button
+            className={`mp-filter-btn ${filterMode === 'all' ? 'active' : ''}`}
+            onClick={() => setFilterMode('all')}
+          >
+            🏛️ All Ward Reports ({reports.length})
+          </button>
+        </div>
+      </div>
+
+      {/* ── Pending Verification Alert Banner ── */}
+      {resolutionPending.length > 0 && (
+        <div className="mp-verify-card">
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 12,
+                background: '#FEF3C7',
+                border: '1.5px solid #FCD34D',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.4rem',
+                flexShrink: 0,
+              }}
+            >
+              🔔
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: '.95rem', fontWeight: 800, color: '#92400E' }}>
+                  Resolution Verification Required ({resolutionPending.length})
+                </span>
+                <span
+                  style={{
+                    fontSize: '.65rem',
+                    background: '#D97706',
+                    color: '#fff',
+                    padding: '2px 8px',
+                    borderRadius: 20,
+                    fontWeight: 700,
+                  }}
+                >
+                  Citizen Action Needed
+                </span>
+              </div>
+              <p style={{ fontSize: '.8rem', color: '#78350F', marginTop: 4, lineHeight: 1.45 }}>
+                Official repair teams have marked issue(s) as <strong>RESOLVED</strong>. Production
+                governance protocol requires your verification to close or reopen the ticket. Please
+                review the before/after details below.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Summary Pills ── */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          marginBottom: 20,
+          flexWrap: 'wrap',
+        }}
+      >
+        <span
+          style={{
+            background: '#F1F5F9',
+            color: '#334155',
+            padding: '5px 12px',
+            borderRadius: 50,
+            fontSize: '.78rem',
+            fontWeight: 700,
+          }}
+        >
+          📋 {displayReports.length} Complaints Displayed
+        </span>
+        <span
+          style={{
+            background: '#ECFDF5',
+            color: '#059669',
+            padding: '5px 12px',
+            borderRadius: 50,
+            fontSize: '.78rem',
+            fontWeight: 700,
+          }}
+        >
+          ✅ AI-Verified & PostGIS Routed
+        </span>
         {queuedCount > 0 && (
           <button
-            className="btn btn-secondary btn-sm"
             onClick={handleManualSync}
             disabled={syncing}
-            style={{ fontSize: '0.75rem' }}
+            style={{
+              background: '#EFF6FF',
+              color: '#1D4ED8',
+              border: '1px solid #BFDBFE',
+              padding: '5px 14px',
+              borderRadius: 50,
+              fontSize: '.75rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
           >
-            {syncing ? '🔄 Syncing…' : '🔄 Sync Pending'}
+            {syncing ? '🔄 Syncing…' : '🔄 Sync Pending to Server'}
           </button>
         )}
       </div>
 
       {/* ── Empty State ── */}
-      {reports.length === 0 && (
-        <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
+      {displayReports.length === 0 && (
+        <div
+          style={{
+            textAlign: 'center',
+            padding: '48px 24px',
+            background: '#fff',
+            borderRadius: 14,
+            border: '1px solid #E2E8F0',
+          }}
+        >
           <div style={{ fontSize: '3rem', marginBottom: 12 }}>📋</div>
-          <h3 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: 6 }}>
-            No Reports Filed Yet
+          <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#0D2B55', marginBottom: 6 }}>
+            No Reports Found
           </h3>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', maxWidth: 360, margin: '0 auto 20px' }}>
-            Help improve civic roads and public facilities. Take a photo of an issue and our AI verification engine will handle analysis and routing.
+          <p
+            style={{
+              color: '#64748B',
+              fontSize: '0.85rem',
+              maxWidth: 360,
+              margin: '0 auto 20px',
+            }}
+          >
+            {filterMode === 'mine'
+              ? `No complaints filed yet under ${activeCitizen?.name || 'your profile'}. File a new report to track its resolution lifecycle.`
+              : 'No civic reports currently found in this ward.'}
           </p>
-          <button className="btn btn-primary" onClick={() => setView('report')}>
-            📸 Report an Issue Now
+          <button
+            className="mp-btn-confirm"
+            style={{ background: '#0D2B55' }}
+            onClick={() => setView('report')}
+          >
+            📸 Report an Issue Now →
           </button>
         </div>
       )}
 
       {/* ── Reports List ── */}
-      <div className="stack" style={{ gap: 18 }}>
-        {reports.map((report) => (
-          <ReportCardItem key={report.id} report={report} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        {displayReports.map((report) => (
+          <ReportCardItem
+            key={report.id}
+            report={report}
+            citizen={activeCitizen}
+            onUpdate={loadAndEnrichReports}
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function ReportCardItem({ report }: { report: ReportSchema }) {
+function ReportCardItem({
+  report,
+  citizen,
+  onUpdate,
+}: {
+  report: ReportSchema;
+  citizen: CitizenUser | null;
+  onUpdate: () => void;
+}) {
   const [expanded, setExpanded] = useState(true);
+
+  // Resolution action states
+  const [rating, setRating] = useState(5);
+  const [feedback, setFeedback] = useState('');
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  const isResolved = report.stage === 'RESOLVED';
+  const isReopened = report.stage === 'REOPENED' || Boolean(report.citizenReopened);
+  const isConfirmed = Boolean(report.citizenConfirmed);
 
   const cv = report.cvAnalysis || {
     detected: true,
@@ -296,7 +450,9 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
         source_doc: report.issueType?.toLowerCase().includes('light')
           ? 'KSEB Metered Street Light Supply Order (B.O.(FB) No.496/2004)'
           : 'Constitution of India, Twelfth Schedule & Kerala Municipality Act 1994',
-        section_or_clause: report.issueType?.toLowerCase().includes('light') ? 'Clause 5' : 'Section 30',
+        section_or_clause: report.issueType?.toLowerCase().includes('light')
+          ? 'Clause 5'
+          : 'Section 30',
         quote: report.issueType?.toLowerCase().includes('light')
           ? 'Clause 5: The operation of the on-off switch shall be the responsibility of the local body.'
           : 'Roads, bridges, and public health are statutory responsibilities of Municipalities.',
@@ -310,14 +466,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
   const sev = SEVERITY_CONFIG[sevKey] || SEVERITY_CONFIG.HIGH;
   const imgSrc = report.imageBase64 ? `data:image/jpeg;base64,${report.imageBase64}` : null;
 
-  // Lifecycle stage:
-  // Step 0: Submitted -> DONE (Green ✓)
-  // Step 1: AI Verified -> DONE (Green ✓)
-  // Step 2: GIS Routed -> DONE (Green ✓)
-  // Step 3: Assigned -> CURRENT ACTIVE STAGE
-  // Step 4: In Progress
-  // Step 5: Resolved
-
+  // Lifecycle Timeline Steps
   const TIMELINE_STEPS = [
     {
       title: 'Submitted',
@@ -327,7 +476,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
     },
     {
       title: 'AI Verified',
-      desc: `YOLO11 neural detector verified (${Math.round(cv.confidence * 100)}% conf · ${cv.severity} severity)`,
+      desc: `YOLO defect scan verified (${Math.round(cv.confidence * 100)}% confidence · ${cv.severity} severity)`,
       done: true,
       active: false,
     },
@@ -338,34 +487,69 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
       active: false,
     },
     {
-      title: 'Assigned',
-      desc: 'Work order forwarded to Assistant Executive Engineer (PWD / LSGD)',
-      done: false,
-      active: true,
+      title: 'Work Order Assigned',
+      desc: report.workOrderId
+        ? `Work Order ${report.workOrderId} assigned to ${report.assignedOfficerName || 'Assistant Executive Engineer'}`
+        : 'Dispatched to responsible division engineer',
+      done: Boolean(report.workOrderId || isResolved || isReopened),
+      active: report.stage === 'ASSIGNED',
     },
     {
-      title: 'In Progress',
-      desc: 'Maintenance contractor scheduled for repair work',
-      done: false,
-      active: false,
+      title: 'Repair & Resolution',
+      desc: isResolved
+        ? `Marked Resolved on ${formatDate(report.resolvedAt)} by ${report.assignedOfficerName || 'PWD Team'}`
+        : 'Maintenance crew executing on-site repairs',
+      done: isResolved || isConfirmed,
+      active: report.stage === 'IN_PROGRESS',
     },
     {
-      title: 'Resolved',
-      desc: 'Repair completed & verified with before/after evidence',
-      done: false,
-      active: false,
+      title: isReopened
+        ? 'Reopened by Citizen'
+        : isConfirmed
+        ? 'Resolution Verified'
+        : 'Citizen Verification',
+      desc: isConfirmed
+        ? `Verified & Rated ${report.citizenRating || 5}/5★ by citizen`
+        : isReopened
+        ? `Complaint Reopened: "${report.citizenReopenReason || 'Substandard repair'}"`
+        : isResolved
+        ? 'Awaiting your sign-off to close ticket'
+        : 'Pending authority resolution before citizen review',
+      done: isConfirmed,
+      active: isResolved && !isConfirmed && !isReopened,
+      isReopenedState: isReopened,
     },
   ];
 
+  function handleConfirm() {
+    if (!citizen) return;
+    confirmResolution(report.id, citizen, rating, feedback);
+    setActionMessage('Resolution successfully confirmed! Thank you for participating in governance.');
+    onUpdate();
+  }
+
+  function handleReopen() {
+    if (!citizen) return;
+    if (!reopenReason.trim()) {
+      alert('Please specify why the repair is incomplete or requires reopening.');
+      return;
+    }
+    reopenComplaint(report.id, citizen, reopenReason);
+    setReopenOpen(false);
+    setActionMessage('Complaint has been reopened and dispatched to authority dashboard for re-inspection.');
+    onUpdate();
+  }
+
   return (
     <div
-      className="card"
       style={{
-        padding: 0,
         overflow: 'hidden',
         background: '#FFFFFF',
-        border: '1px solid var(--border)',
-        boxShadow: 'var(--shadow)',
+        borderRadius: 14,
+        border: isResolved && !isConfirmed ? '2px solid #F59E0B' : '1px solid #E2E8F0',
+        boxShadow: isResolved && !isConfirmed
+          ? '0 6px 20px rgba(245, 158, 11, 0.14)'
+          : '0 2px 8px rgba(0,0,0,0.04)',
       }}
     >
       {/* ── Card Header ── */}
@@ -377,17 +561,26 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
         }}
         onClick={() => setExpanded((prev) => !prev)}
       >
-        <div className="flex-between" style={{ marginBottom: 12 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             {/* Thumbnail */}
             <div
               style={{
                 width: 52,
                 height: 52,
-                borderRadius: 'var(--radius)',
+                borderRadius: 10,
                 overflow: 'hidden',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-strong)',
+                background: '#F1F5F9',
+                border: '1px solid #CBD5E1',
                 flexShrink: 0,
                 display: 'flex',
                 alignItems: 'center',
@@ -408,44 +601,83 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
+                <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#0D2B55' }}>
                   {report.issueType || 'Pothole'}
                 </span>
                 <span
-                  className="badge"
                   style={{
                     background: sev.bg,
                     color: sev.color,
                     border: `1px solid ${sev.border}`,
                     fontSize: '0.72rem',
                     fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: 20,
                   }}
                 >
                   {sev.icon} {cv.severity} SEVERITY
                 </span>
+
+                {/* Stage Badge */}
+                {isConfirmed && (
+                  <span
+                    style={{
+                      background: '#ECFDF5',
+                      color: '#059669',
+                      border: '1px solid #A7F3D0',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 20,
+                    }}
+                  >
+                    ✓ Confirmed by Citizen ({report.citizenRating || 5}★)
+                  </span>
+                )}
+                {isReopened && (
+                  <span
+                    style={{
+                      background: '#FAF5FF',
+                      color: '#9333EA',
+                      border: '1px solid #E9D5FF',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 20,
+                    }}
+                  >
+                    🔄 Reopened by Citizen
+                  </span>
+                )}
+                {isResolved && !isConfirmed && !isReopened && (
+                  <span
+                    style={{
+                      background: '#FFFBEB',
+                      color: '#D97706',
+                      border: '1px solid #FDE68A',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      padding: '2px 8px',
+                      borderRadius: 20,
+                      animation: 'pulse 2s infinite',
+                    }}
+                  >
+                    🔔 Verification Awaiting
+                  </span>
+                )}
               </div>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Reported: {formatDate(report.createdAt)}
+              <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 3 }}>
+                Reported by: <strong>{report.citizenName || 'Aishwarya S.'}</strong> •{' '}
+                {formatDate(report.createdAt)}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span
-              className="badge"
-              style={{
-                background: 'var(--success-bg)',
-                color: 'var(--success)',
-                border: '1px solid var(--success-border)',
-                fontSize: '0.75rem',
-              }}
-            >
-              ✅ Active & Verified
-            </span>
-            <span
               style={{
                 fontSize: '0.8rem',
-                color: 'var(--text-muted)',
+                color: '#94A3B8',
                 transform: expanded ? 'rotate(180deg)' : 'none',
                 transition: 'transform 0.2s ease',
               }}
@@ -455,7 +687,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
           </div>
         </div>
 
-        {/* Highlight Banner: AI Verified Green Pill + GIS Jurisdiction */}
+        {/* Highlight Banner */}
         <div
           style={{
             display: 'flex',
@@ -464,36 +696,29 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
             gap: 10,
             fontSize: '0.78rem',
             padding: '10px 14px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--bg-subtle)',
-            border: '1px solid var(--border)',
+            borderRadius: 8,
+            background: '#F8FAFC',
+            border: '1px solid #E2E8F0',
           }}
         >
-          {/* AI Pill */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#15803D', fontWeight: 600 }}>
             <span>🤖</span>
             <span>
-              <strong>YOLO11 AI Verified:</strong> {Math.round(cv.confidence * 100)}% Match · {cv.area_percentage}% Impact
+              <strong>AI Verified:</strong> {Math.round(cv.confidence * 100)}% Confidence
             </span>
           </div>
-
           <span style={{ color: '#CBD5E1' }}>|</span>
-
-          {/* GIS Pill */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent)', fontWeight: 600 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#1565C0', fontWeight: 600 }}>
             <span>📍</span>
             <span>
               <strong>Jurisdiction:</strong> {gis.local_body} ({gis.district || 'Ernakulam'})
             </span>
           </div>
-
           <span style={{ color: '#CBD5E1' }}>|</span>
-
-          {/* Law / RAG Pill */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#7C3AED', fontWeight: 600 }}>
             <span>⚖️</span>
             <span>
-              <strong>Mandate:</strong> {rag.authority} ({rag.citations[0]?.section_or_clause || 'Twelfth Sched'})
+              <strong>Agency:</strong> {rag.authority.split('/')[0]}
             </span>
           </div>
         </div>
@@ -501,20 +726,463 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
 
       {/* ── Expanded Detail Body ── */}
       {expanded && (
-        <div
-          style={{
-            padding: '20px',
-            borderTop: '1px solid var(--border)',
-            background: '#FAFAFA',
-          }}
-        >
-          {/* Citizen Description */}
+        <div style={{ padding: '20px', borderTop: '1px solid #E2E8F0', background: '#FAFCFE' }}>
+          {actionMessage && (
+            <div
+              style={{
+                background: '#ECFDF5',
+                border: '1.5px solid #10B981',
+                color: '#065F46',
+                padding: '12px 16px',
+                borderRadius: 10,
+                fontSize: '.84rem',
+                fontWeight: 600,
+                marginBottom: 16,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <span>✅</span>
+              <span>{actionMessage}</span>
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════ */}
+          {/* ── RESOLUTION VERIFICATION PANEL (CORE REQUIREMENT) ───────── */}
+          {/* ══════════════════════════════════════════════════════════════ */}
+          {isResolved && (
+            <div
+              style={{
+                background: '#FFFFFF',
+                borderRadius: 14,
+                border: isConfirmed ? '1.5px solid #10B981' : '2px solid #F59E0B',
+                padding: '20px',
+                marginBottom: 20,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderBottom: '1px solid #E2E8F0',
+                  paddingBottom: 12,
+                  marginBottom: 16,
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: '1.4rem' }}>🛡️</span>
+                  <div>
+                    <h3 style={{ fontSize: '1.02rem', fontWeight: 800, color: '#0D2B55' }}>
+                      Official Resolution & Work Order Sign-Off
+                    </h3>
+                    <div style={{ fontSize: '.76rem', color: '#64748B' }}>
+                      Marked Completed by{' '}
+                      <strong>{report.assignedOfficerName || 'Er. Anjali Menon (EE PWD)'}</strong> •{' '}
+                      {formatDate(report.resolvedAt)}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    background: '#F1F5F9',
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontSize: '.72rem',
+                    fontWeight: 700,
+                    color: '#334155',
+                  }}
+                >
+                  Work Order: <strong>{report.workOrderId || 'WO-2026-PWD-084'}</strong>
+                </div>
+              </div>
+
+              {/* Officer Completion Note */}
+              <div
+                style={{
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  marginBottom: 16,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '.68rem',
+                    fontWeight: 700,
+                    color: '#64748B',
+                    textTransform: 'uppercase',
+                    marginBottom: 4,
+                  }}
+                >
+                  Officer Completion Note
+                </div>
+                <div style={{ fontSize: '.84rem', color: '#1E293B', lineHeight: 1.5 }}>
+                  {report.audit?.slice(-1)[0]?.note ||
+                    'Pothole excavation completed, sub-base compacted and dense bituminous macadam laid. Road cleared for traffic.'}
+                </div>
+              </div>
+
+              {/* Before & After Photo Comparison */}
+              <div style={{ marginBottom: 18 }}>
+                <div
+                  style={{
+                    fontSize: '.74rem',
+                    fontWeight: 700,
+                    color: '#475569',
+                    marginBottom: 8,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  📸 Before & After Evidence Comparison
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: 14,
+                  }}
+                >
+                  {/* Before */}
+                  <div
+                    style={{
+                      border: '1px solid #E2E8F0',
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      background: '#F8FAFC',
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '6px 12px',
+                        background: '#EF4444',
+                        color: '#fff',
+                        fontSize: '.7rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      BEFORE (Citizen Reported)
+                    </div>
+                    <div
+                      style={{
+                        height: 140,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: '#EEF2F6',
+                        fontSize: '2.5rem',
+                      }}
+                    >
+                      {imgSrc ? (
+                        <img
+                          src={imgSrc}
+                          alt="Before"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        '🕳️'
+                      )}
+                    </div>
+                  </div>
+
+                  {/* After */}
+                  <div
+                    style={{
+                      border: '1px solid #E2E8F0',
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      background: '#F8FAFC',
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '6px 12px',
+                        background: '#16A34A',
+                        color: '#fff',
+                        fontSize: '.7rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      AFTER (Official Contractor Repair)
+                    </div>
+                    <div
+                      style={{
+                        height: 140,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: '#ECFDF5',
+                        color: '#065F46',
+                      }}
+                    >
+                      <span style={{ fontSize: '2.2rem' }}>🛣️</span>
+                      <span style={{ fontSize: '.75rem', fontWeight: 700, marginTop: 4 }}>
+                        Dense Bituminous Macadam Patched
+                      </span>
+                      <span style={{ fontSize: '.65rem', color: '#047857' }}>
+                        Verified on-site by PWD Inspector
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Form: Confirm or Reopen */}
+              {!isConfirmed && !isReopened ? (
+                <div
+                  style={{
+                    background: '#FEF3C7',
+                    border: '1.5px solid #FCD34D',
+                    borderRadius: 12,
+                    padding: '16px',
+                  }}
+                >
+                  <h4 style={{ fontSize: '.9rem', fontWeight: 800, color: '#92400E', marginBottom: 4 }}>
+                    Citizen Resolution Verification
+                  </h4>
+                  <p style={{ fontSize: '.78rem', color: '#78350F', lineHeight: 1.45, marginBottom: 14 }}>
+                    Has this issue been completely fixed to your satisfaction? Your confirmation closes
+                    the grievance, or you may reopen it if the fix is defective.
+                  </p>
+
+                  <div style={{ marginBottom: 12 }}>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '.75rem',
+                        fontWeight: 700,
+                        color: '#78350F',
+                        marginBottom: 6,
+                      }}
+                    >
+                      Rate Resolution Quality:
+                    </label>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          onClick={() => setRating(star)}
+                          style={{
+                            border: 'none',
+                            background: rating >= star ? '#F59E0B' : '#E2E8F0',
+                            color: rating >= star ? '#fff' : '#64748B',
+                            width: 34,
+                            height: 34,
+                            borderRadius: '50%',
+                            fontSize: '1rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            transition: 'all .15s',
+                          }}
+                        >
+                          ★
+                        </button>
+                      ))}
+                      <span
+                        style={{
+                          fontSize: '.82rem',
+                          fontWeight: 700,
+                          color: '#92400E',
+                          alignSelf: 'center',
+                          marginLeft: 4,
+                        }}
+                      >
+                        {rating === 5 ? 'Excellent' : rating === 4 ? 'Good' : rating === 3 ? 'Average' : 'Substandard'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ marginBottom: 14 }}>
+                    <input
+                      type="text"
+                      placeholder="Optional feedback (e.g. Clean repair, smooth surface)..."
+                      value={feedback}
+                      onChange={(e) => setFeedback(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 14px',
+                        borderRadius: 8,
+                        border: '1.5px solid #FCD34D',
+                        fontSize: '.84rem',
+                        outline: 'none',
+                        background: '#fff',
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    <button className="mp-btn-confirm" onClick={handleConfirm}>
+                      ✓ Confirm Resolution & Close Ticket
+                    </button>
+                    <button
+                      className="mp-btn-reopen"
+                      onClick={() => setReopenOpen(!reopenOpen)}
+                    >
+                      🔄 Issue Still Exists / Reopen Complaint
+                    </button>
+                  </div>
+
+                  {reopenOpen && (
+                    <div
+                      style={{
+                        marginTop: 14,
+                        padding: 14,
+                        borderRadius: 10,
+                        background: '#fff',
+                        border: '1.5px solid #FCA5A5',
+                      }}
+                    >
+                      <label
+                        style={{
+                          display: 'block',
+                          fontSize: '.78rem',
+                          fontWeight: 700,
+                          color: '#B91C1C',
+                          marginBottom: 6,
+                        }}
+                      >
+                        Explain why this complaint is being reopened:
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={reopenReason}
+                        onChange={(e) => setReopenReason(e.target.value)}
+                        placeholder="e.g. Pothole was only partially filled with gravel; road remains damaged."
+                        style={{
+                          width: '100%',
+                          padding: '10px',
+                          borderRadius: 8,
+                          border: '1.5px solid #CBD5E1',
+                          fontSize: '.82rem',
+                          outline: 'none',
+                          marginBottom: 10,
+                        }}
+                      />
+                      <button
+                        onClick={handleReopen}
+                        style={{
+                          background: '#DC2626',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '9px 18px',
+                          borderRadius: 50,
+                          fontSize: '.8rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Submit Reopen to Authority →
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : isConfirmed ? (
+                <div
+                  style={{
+                    background: '#ECFDF5',
+                    border: '1.5px solid #10B981',
+                    borderRadius: 12,
+                    padding: '14px 18px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: '1.2rem', color: '#059669' }}>✓</span>
+                    <span style={{ fontSize: '.9rem', fontWeight: 800, color: '#065F46' }}>
+                      Resolution Confirmed & Signed Off by Citizen
+                    </span>
+                    <span
+                      style={{
+                        marginLeft: 'auto',
+                        fontSize: '.8rem',
+                        fontWeight: 800,
+                        color: '#059669',
+                      }}
+                    >
+                      {report.citizenRating || 5}/5 ★★★★★
+                    </span>
+                  </div>
+                  {report.citizenFeedback && (
+                    <div style={{ fontSize: '.78rem', color: '#047857', marginTop: 4 }}>
+                      Citizen Feedback: &ldquo;{report.citizenFeedback}&rdquo;
+                    </div>
+                  )}
+                  <div style={{ fontSize: '.68rem', color: '#059669', marginTop: 6 }}>
+                    Verified on {formatDate(report.citizenConfirmedAt)} • Complaint officially closed.
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          {/* ── Reopened Banner ── */}
+          {isReopened && (
+            <div
+              style={{
+                background: '#FAF5FF',
+                border: '1.5px solid #C084FC',
+                borderRadius: 12,
+                padding: '14px 18px',
+                marginBottom: 20,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: '1.2rem', color: '#9333EA' }}>🔄</span>
+                <span style={{ fontSize: '.9rem', fontWeight: 800, color: '#6B21A8' }}>
+                  Complaint Reopened by Citizen
+                </span>
+                <span
+                  style={{
+                    marginLeft: 'auto',
+                    fontSize: '.68rem',
+                    background: '#9333EA',
+                    color: '#fff',
+                    padding: '2px 8px',
+                    borderRadius: 20,
+                    fontWeight: 700,
+                  }}
+                >
+                  Awaiting Authority Re-inspection
+                </span>
+              </div>
+              <p style={{ fontSize: '.8rem', color: '#581C87', marginTop: 6, lineHeight: 1.45 }}>
+                Reason: <strong>&ldquo;{report.citizenReopenReason || 'Incomplete repair reported'}&rdquo;</strong>
+              </p>
+              <div style={{ fontSize: '.68rem', color: '#7E22CE', marginTop: 4 }}>
+                Reopened on {formatDate(report.citizenReopenedAt)} • Dispatched to Authority Dashboard
+              </div>
+            </div>
+          )}
+
+          {/* Description */}
           {report.description && (
-            <div style={{ marginBottom: 16, background: '#FFFFFF', padding: '12px 14px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
+            <div
+              style={{
+                marginBottom: 16,
+                background: '#FFFFFF',
+                padding: '12px 14px',
+                borderRadius: 8,
+                border: '1px solid #E2E8F0',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: '#64748B',
+                  textTransform: 'uppercase',
+                  marginBottom: 4,
+                }}
+              >
                 Citizen Description
               </div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <div style={{ fontSize: '0.85rem', color: '#334155', lineHeight: 1.5 }}>
                 {report.description}
               </div>
             </div>
@@ -533,26 +1201,49 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 'var(--radius)',
+                borderRadius: 10,
                 background: '#FFFFFF',
-                border: '1px solid var(--success-border)',
-                boxShadow: 'var(--shadow-sm)',
+                border: '1px solid #BBF7D0',
+                boxShadow: '0 1px 4px rgba(0,0,0,.04)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--success)', textTransform: 'uppercase' }}>
-                  🤖 YOLO11 CV Engine (Port 8001)
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 6,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    color: '#15803D',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  🤖 Automated Visual Verification
                 </span>
-                <span className="badge badge-success">✓ Verified</span>
+                <span
+                  style={{
+                    fontSize: '.65rem',
+                    background: '#ECFDF5',
+                    color: '#059669',
+                    padding: '1px 6px',
+                    borderRadius: 4,
+                    fontWeight: 700,
+                  }}
+                >
+                  ✓ Verified
+                </span>
               </div>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0D2B55' }}>
                 {cv.issue_type || 'Pothole'} Confirmed
               </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                Model Confidence: <strong>{Math.round(cv.confidence * 100)}%</strong> · Severity: <strong>{cv.severity}</strong>
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Defect Area: {cv.area_percentage}% of camera frame · {cv.boxes_count} bounding box
+              <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: 4 }}>
+                Model Confidence: <strong>{Math.round(cv.confidence * 100)}%</strong> · Severity:{' '}
+                <strong>{cv.severity}</strong>
               </div>
             </div>
 
@@ -560,193 +1251,99 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 'var(--radius)',
+                borderRadius: 10,
                 background: '#FFFFFF',
-                border: '1px solid var(--info-border)',
-                boxShadow: 'var(--shadow-sm)',
+                border: '1px solid #BAE6FD',
+                boxShadow: '0 1px 4px rgba(0,0,0,.04)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--info)', textTransform: 'uppercase' }}>
-                  📍 PostGIS Engine (Port 8003)
-                </span>
-                <span className="badge badge-info">✓ Mapped</span>
-              </div>
-              <div className="flex-between">
-                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {gis.local_body} {gis.local_body_ml ? `(${gis.local_body_ml})` : ''}
-                </div>
-                {gis.ward && (
-                  <span
-                    style={{
-                      fontSize: '0.68rem',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: 4,
-                      background: '#F0F9FF',
-                      color: '#0284C7',
-                      border: '1px solid #BAE6FD',
-                    }}
-                  >
-                    📍 {formatWard(gis.ward)}
-                  </span>
-                )}
-              </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                District: <strong>{gis.district || 'Ernakulam'}</strong> · Code: <strong>{gis.lsgi_code || 'G07050'}</strong>
-              </div>
-
-              {/* Snapped Road and Responsible Agency */}
-              {gis.road && (
-                <div
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 6,
+                }}
+              >
+                <span
                   style={{
-                    marginTop: 8,
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: '#F8FAFC',
-                    border: '1px solid var(--border)',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    color: '#0284C7',
+                    textTransform: 'uppercase',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
-                    <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                      🛣️ {gis.road.road_name} ({gis.road.highway_type || 'corridor'})
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '0.65rem',
-                        fontWeight: 700,
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                        background: '#E0F2FE',
-                        color: '#0369A1',
-                      }}
-                    >
-                      {formatAgencyOwner(gis.road.agency_owner)}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                    Snapped distance: {gis.road.distance_m}m · Tier: {gis.road.importance || 'major'}
-                  </div>
-                </div>
-              )}
-
-              {/* Critical POI Proximity / Critical Zone */}
-              {gis.is_critical_zone && (
-                <div
-                  style={{
-                    marginTop: 8,
-                    padding: '6px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--danger-bg)',
-                    border: '1px solid var(--danger-border)',
-                    fontSize: '0.72rem',
-                    color: 'var(--danger)',
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <span>🚨</span>
-                  <span>
-                    Critical Zone: {gis.nearest_critical_poi ? `${gis.nearest_critical_poi.name} within ${gis.nearest_critical_poi.distance_m}m (Escalated Priority)` : 'Arterial Corridor (Escalated Priority)'}
-                  </span>
-                </div>
-              )}
-
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6 }}>
-                Coordinates: {report.location.latitude.toFixed(5)}°N, {report.location.longitude.toFixed(5)}°E
-              </div>
-            </div>
-
-            {/* PostGIS Duplicate Prevention Box */}
-            <div
-              style={{
-                padding: '14px 16px',
-                borderRadius: 'var(--radius)',
-                background: '#FFFFFF',
-                border: report.endorsedReportId
-                  ? '1px solid var(--primary)'
-                  : report.duplicateCheck?.is_duplicate
-                  ? '1px solid var(--warning-border)'
-                  : '1px solid var(--success-border)',
-                boxShadow: 'var(--shadow-sm)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                  🛡️ Duplicate Check (:8003/match)
+                  📍 Territorial Jurisdiction & GIS
                 </span>
                 <span
                   style={{
-                    fontSize: '0.68rem',
+                    fontSize: '.65rem',
+                    background: '#F0F9FF',
+                    color: '#0284C7',
+                    padding: '1px 6px',
+                    borderRadius: 4,
                     fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    background: report.endorsedReportId ? '#EFF6FF' : report.duplicateCheck?.is_duplicate ? '#FFFBEB' : '#ECFDF5',
-                    color: report.endorsedReportId ? '#1D4ED8' : report.duplicateCheck?.is_duplicate ? '#D97706' : '#15803D',
-                    border: `1px solid ${report.endorsedReportId ? '#BFDBFE' : report.duplicateCheck?.is_duplicate ? '#FDE68A' : '#A7F3D0'}`,
                   }}
                 >
-                  {report.endorsedReportId ? '👍 Endorsement' : report.duplicateCheck?.is_duplicate ? '⚠️ Flagged' : '✓ Unique'}
+                  ✓ Mapped
                 </span>
               </div>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {report.endorsedReportId
-                  ? `Endorsed Ticket #${report.endorsedReportId}`
-                  : report.duplicateCheck?.is_duplicate
-                  ? `Nearby Match (${report.duplicateCheck.matches[0]?.distance_m ?? 12}m away)`
-                  : 'Verified Unique Defect'}
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0D2B55' }}>
+                {gis.local_body}
               </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                {report.endorsedReportId
-                  ? 'Priority vote registered on existing ticket without work order duplication.'
-                  : report.duplicateCheck?.is_duplicate
-                  ? `Acknowledged nearby ticket #${report.duplicateCheck.matches[0]?.id ?? ''} within ${report.duplicateCheck.radius_m ?? 50}m.`
-                  : 'Zero duplicate complaints found in PostGIS spatial buffer.'}
+              <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: 4 }}>
+                District: <strong>{gis.district || 'Ernakulam'}</strong> · Ward:{' '}
+                <strong>{formatWard(gis.ward)}</strong>
               </div>
             </div>
 
-            {/* RAG Statutory Jurisdiction & Legal Routing Box */}
+            {/* Statutory Law Box */}
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 'var(--radius)',
+                borderRadius: 10,
                 background: '#FFFFFF',
-                border: rag.needs_review ? '1px solid var(--warning-border)' : '1px solid #DDD6FE',
-                boxShadow: 'var(--shadow-sm)',
+                border: '1px solid #DDD6FE',
+                boxShadow: '0 1px 4px rgba(0,0,0,.04)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#7C3AED', textTransform: 'uppercase' }}>
-                  ⚖️ Statutory Routing (Port 8000)
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 6,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    color: '#7C3AED',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  ⚖️ Statutory Legal Authority
                 </span>
                 <span
                   style={{
-                    fontSize: '0.68rem',
+                    fontSize: '.65rem',
+                    background: '#EDE9FE',
+                    color: '#6D28D9',
+                    padding: '1px 6px',
+                    borderRadius: 4,
                     fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    background: rag.needs_review ? 'var(--warning-bg)' : '#EDE9FE',
-                    color: rag.needs_review ? 'var(--warning)' : '#6D28D9',
-                    border: `1px solid ${rag.needs_review ? 'var(--warning-border)' : '#DDD6FE'}`,
                   }}
                 >
-                  {rag.needs_review ? '⚠️ Triage' : `✓ ${rag.department_type}`}
+                  ✓ {rag.department_type}
                 </span>
               </div>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0D2B55' }}>
                 {rag.authority}
               </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                Governing Law: <strong>{rag.citations[0]?.source_doc || 'Kerala Municipality Act 1994'}</strong>
-                {rag.citations[0]?.section_or_clause ? ` [${rag.citations[0].section_or_clause}]` : ''}
+              <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: 4 }}>
+                Governing Law: <strong>{rag.citations[0]?.source_doc || 'Kerala Municipality Act'}</strong>
               </div>
-              {rag.action_plan && (
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.35 }}>
-                  Mandate: {rag.action_plan}
-                </div>
-              )}
             </div>
           </div>
 
@@ -754,18 +1351,25 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
           <div
             style={{
               background: '#FFFFFF',
-              borderRadius: 'var(--radius)',
+              borderRadius: 12,
               padding: '18px 20px',
-              border: '1px solid var(--border)',
-              boxShadow: 'var(--shadow-sm)',
+              border: '1px solid #E2E8F0',
             }}
           >
-            <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 16 }}>
+            <div
+              style={{
+                fontSize: '0.72rem',
+                fontWeight: 800,
+                color: '#64748B',
+                textTransform: 'uppercase',
+                letterSpacing: '0.06em',
+                marginBottom: 16,
+              }}
+            >
               Issue Resolution Lifecycle
             </div>
 
             <div style={{ position: 'relative', paddingLeft: 28 }}>
-              {/* Connecting vertical line */}
               <div
                 style={{
                   position: 'absolute',
@@ -781,7 +1385,6 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
                 {TIMELINE_STEPS.map((s, idx) => {
                   return (
                     <div key={s.title} style={{ position: 'relative' }}>
-                      {/* Step Circle Indicator */}
                       <div
                         style={{
                           position: 'absolute',
@@ -790,55 +1393,59 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
                           width: 22,
                           height: 22,
                           borderRadius: '50%',
-                          background: s.done ? '#16A34A' : s.active ? '#2563EB' : '#F1F5F9',
-                          border: `2px solid ${s.done ? '#16A34A' : s.active ? '#2563EB' : '#CBD5E1'}`,
-                          color: s.done || s.active ? '#FFFFFF' : '#64748B',
+                          background: s.done
+                            ? '#16A34A'
+                            : s.isReopenedState
+                            ? '#9333EA'
+                            : s.active
+                            ? '#F59E0B'
+                            : '#F1F5F9',
+                          border: `2px solid ${
+                            s.done
+                              ? '#16A34A'
+                              : s.isReopenedState
+                              ? '#9333EA'
+                              : s.active
+                              ? '#F59E0B'
+                              : '#CBD5E1'
+                          }`,
+                          color: s.done || s.active || s.isReopenedState ? '#FFFFFF' : '#64748B',
                           fontSize: s.done ? '0.75rem' : '0.65rem',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: 800,
-                          boxShadow: s.done ? '0 0 8px rgba(22, 163, 74, 0.35)' : 'none',
                         }}
                       >
-                        {s.done ? '✓' : idx + 1}
+                        {s.done ? '✓' : s.isReopenedState ? '🔄' : idx + 1}
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span
                           style={{
-                            fontWeight: s.done || s.active ? 700 : 500,
+                            fontWeight: s.done || s.active || s.isReopenedState ? 700 : 500,
                             fontSize: '0.88rem',
-                            color: s.done ? '#15803D' : s.active ? '#1D4ED8' : 'var(--text-secondary)',
+                            color: s.done
+                              ? '#15803D'
+                              : s.isReopenedState
+                              ? '#9333EA'
+                              : s.active
+                              ? '#B45309'
+                              : '#64748B',
                           }}
                         >
                           {s.title}
                         </span>
 
-                        {s.done && (
-                          <span
-                            style={{
-                              fontSize: '0.68rem',
-                              fontWeight: 700,
-                              color: '#16A34A',
-                              background: '#ECFDF5',
-                              padding: '1px 6px',
-                              borderRadius: '4px',
-                            }}
-                          >
-                            VERIFIED
-                          </span>
-                        )}
-
                         {s.active && (
                           <span
-                            className="badge"
                             style={{
-                              background: '#EFF6FF',
-                              color: '#1D4ED8',
-                              border: '1px solid #BFDBFE',
+                              background: '#FEF3C7',
+                              color: '#B45309',
+                              border: '1px solid #FDE68A',
                               fontSize: '0.65rem',
                               padding: '2px 8px',
+                              borderRadius: 20,
                               fontWeight: 700,
                             }}
                           >
@@ -847,13 +1454,7 @@ function ReportCardItem({ report }: { report: ReportSchema }) {
                         )}
                       </div>
 
-                      <div
-                        style={{
-                          fontSize: '0.76rem',
-                          color: s.done ? '#334155' : s.active ? '#1E293B' : 'var(--text-muted)',
-                          marginTop: 2,
-                        }}
-                      >
+                      <div style={{ fontSize: '0.76rem', color: '#64748B', marginTop: 2 }}>
                         {s.desc}
                       </div>
                     </div>

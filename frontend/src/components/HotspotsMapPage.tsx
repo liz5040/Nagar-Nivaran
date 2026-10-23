@@ -50,7 +50,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
       const lon = 76.4096 + (Math.random() - 0.5) * 0.0004;
       const res = await addGISTestReport(issueType, lat, lon);
       if (res) {
-        setInjectStatus(`✅ Injected Report #${res.id} into PostGIS (source: ${res.source}). Recalculating clusters…`);
+        setInjectStatus(`✅ Injected Report #${res.id} (source: ${res.source}). Recalculating clusters…`);
       } else {
         setInjectStatus('✅ Added simulated report point. Recalculating clusters…');
       }
@@ -103,7 +103,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
             </div>
             <div>
               <div style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent)' }}>
-                PostGIS ST_ClusterDBSCAN Engine (:8003/hotspots)
+                Kerala Municipal Spatial Density Radar
               </div>
               <h1 style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--text-primary)', letterSpacing: '-0.02em', margin: 0 }}>
                 Spatial Hotspots & Road Clusters
@@ -117,7 +117,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
               onClick={() => loadClusters()}
               disabled={loading}
             >
-              {loading ? 'Refreshing…' : '🔄 Refresh PostGIS'}
+              {loading ? 'Refreshing…' : '🔄 Refresh Hotspots'}
             </button>
             <button
               className="btn btn-primary btn-sm"
@@ -129,7 +129,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
         </div>
 
         <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: 12, lineHeight: 1.5 }}>
-          Megha's GIS spatial engine groups nearby incidents into high-priority civic clusters using <strong>DBSCAN spatial density clustering</strong>.
+          Our GIS spatial engine groups nearby incidents into high-priority civic clusters using advanced spatial density analysis.
           Municipal authorities and ward engineers use this dashboard to allocate resurfacing crews to verified hotspot corridors.
         </p>
 
@@ -238,7 +238,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
             {clusters.length}
           </div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-            ST_ClusterDBSCAN density zones
+            Spatial density zones
           </div>
         </div>
 
@@ -262,7 +262,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
             {radiusM}m
           </div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-            DBSCAN epsilon radius
+            Clustering search radius
           </div>
         </div>
 
@@ -298,10 +298,10 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
           <span style={{ fontSize: '1.2rem' }}>🧪</span>
           <div>
             <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1E40AF' }}>
-              Test Megha's Spatial Engine Injection (:8003/test/add-report)
+              Spatial Cluster Simulation & Diagnostic Point
             </div>
             <div style={{ fontSize: '0.72rem', color: '#3B82F6', marginTop: 1 }}>
-              Inject a live test report point into the PostGIS database to test live clustering response in real-time.
+              Simulate a report point to verify cluster recalculation response in real-time.
             </div>
           </div>
         </div>
@@ -537,7 +537,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
                   🔥 Cluster #{selectedCluster.properties.cluster_id} Active
                 </span>
                 <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  DBSCAN {radiusM}m Radius
+                  Cluster Search Radius: {radiusM}m
                 </span>
               </div>
 
@@ -619,7 +619,7 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
             }}
           >
             <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: 12 }}>
-              PostGIS Density Cluster Breakdown ({clusters.length})
+              Cluster Breakdown ({clusters.length})
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 260, overflowY: 'auto' }}>

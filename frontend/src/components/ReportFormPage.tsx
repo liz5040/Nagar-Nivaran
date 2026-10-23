@@ -15,9 +15,11 @@ import type {
   GISJurisdictionResult,
   DuplicateCheckResult,
 } from '../types/report';
+import type { CitizenUser } from '../types/citizen';
 
 interface ReportFormPageProps {
   setView: (v: View) => void;
+  citizen?: CitizenUser | null;
 }
 
 const ISSUE_TYPES = [
@@ -75,7 +77,7 @@ async function compressImageToBase64(file: File, maxWidth = 800, quality = 0.7):
 
 const STEPS = ['Photo & Location', 'Issue Details', 'Review & Submit'];
 
-export default function ReportFormPage({ setView }: ReportFormPageProps) {
+export default function ReportFormPage({ setView, citizen }: ReportFormPageProps) {
   const [step, setStep]           = useState(0);
   const [submitted, setSubmitted] = useState(false);
 
@@ -346,6 +348,9 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
         duplicateCheck: duplicateResult,
         endorsedReportId: endorsedReportId,
         ragRouting: ragResult,
+        citizenId: citizen?.id || null,
+        citizenName: citizen?.name || null,
+        citizenPhone: citizen?.phone || null,
       };
 
       enqueueReport(report);
@@ -372,7 +377,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
           Report Verified & Filed!
         </h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: 20 }}>
-          Your report has been analyzed by YOLO11 CV and mapped to the local governing body.
+          Your report has been analyzed and mapped to the responsible governing authority.
         </p>
 
         {/* AI & GIS Summary Card */}
@@ -432,7 +437,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
           {/* Megha's PostGIS Duplicate Match Evidence */}
           <div style={{ paddingTop: 10, borderTop: '1px solid var(--border)', marginTop: 10 }}>
             <div style={{ fontWeight: 700, fontSize: '0.88rem', color: endorsedReportId ? 'var(--primary)' : duplicateResult?.is_duplicate ? 'var(--warning)' : 'var(--success)' }}>
-              🛡️ {endorsedReportId ? 'Citizen Endorsement Added' : duplicateResult?.is_duplicate ? 'PostGIS Duplicate Warning Logged' : 'PostGIS Duplicate Check: Verified Unique'}
+              🛡️ {endorsedReportId ? 'Citizen Endorsement Added' : duplicateResult?.is_duplicate ? 'Duplicate Warning Logged' : 'Duplicate Check: Verified Unique'}
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2 }}>
               {endorsedReportId
@@ -499,7 +504,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
       <div className="page-header" style={{ marginBottom: 20 }}>
         <h1 className="page-title">File Civic Report</h1>
         <p className="page-sub">
-          Instant YOLO11 defect detection & PostGIS jurisdiction routing
+          Instant AI defect detection & jurisdiction routing
         </p>
       </div>
 
@@ -536,7 +541,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
           {/* Photo Capture Card */}
           <div className="card">
             <div className="section-title" style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: 12 }}>
-              📸 Issue Photo (Triggers YOLO11 AI Verification)
+              📸 Issue Photo (AI Defect Scan)
             </div>
 
             <div
@@ -571,7 +576,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                     Tap to Capture or Upload Photo
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Camera / JPG, PNG, WEBP · YOLO11 model will analyze automatically
+                    Camera / JPG, PNG, WEBP · AI will analyze the photo automatically
                   </div>
                 </>
               )}
@@ -601,7 +606,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                   onClick={() => analyzePhotoWithCV(photo)}
                   disabled={cvLoading}
                 >
-                  {cvLoading ? 'Scanning…' : '🤖 Run AI Scan (:8001)'}
+                  {cvLoading ? 'Scanning…' : '🤖 Run AI Verification'}
                 </button>
               </div>
             )}
@@ -623,7 +628,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                 }}
               >
                 <div className="spinner" style={{ borderTopColor: 'var(--primary)' }} />
-                <span>Running YOLO11 Computer Vision inference on image…</span>
+                <span>Scanning image for defects…</span>
               </div>
             )}
 
@@ -641,7 +646,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ fontSize: '1rem' }}>🤖</span>
                     <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-primary)' }}>
-                      YOLO11 Model Result: {cvResult.detected ? 'Defect Detected' : 'No Severe Defect Detected'}
+                      AI Scan Result: {cvResult.detected ? 'Defect Detected' : 'No Severe Defect Detected'}
                     </span>
                   </div>
                   {cvResult.detected && sevCfg && (
@@ -657,7 +662,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                   </div>
                 ) : (
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                    YOLO11 did not find high-confidence potholes. You can still select the category manually in the next step.
+                    Our AI did not find a high-confidence defect. You can still select the category manually in the next step.
                   </div>
                 )}
               </div>
@@ -716,11 +721,39 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
               </div>
             ) : lat && lng ? (
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <span style={{ fontSize: '1.2rem' }}>📌</span>
-                  <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                    {lat.toFixed(5)}°N, {lng.toFixed(5)}°E
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: '1.2rem' }}>📌</span>
+                    <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                      {lat.toFixed(5)}°N, {lng.toFixed(5)}°E
+                    </span>
+                  </div>
+
+                  {/* Regional Quick Presets */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginRight: 2 }}>Quick Presets:</span>
+                    <button
+                      type="button"
+                      style={{ padding: '2px 8px', borderRadius: 4, fontSize: '0.68rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer' }}
+                      onClick={() => { setLat(9.9605); setLng(76.2946); fetchGIS(9.9605, 76.2946); }}
+                    >
+                      Kochi
+                    </button>
+                    <button
+                      type="button"
+                      style={{ padding: '2px 8px', borderRadius: 4, fontSize: '0.68rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer' }}
+                      onClick={() => { setLat(10.5344); setLng(76.2005); fetchGIS(10.5344, 76.2005); }}
+                    >
+                      Thrissur
+                    </button>
+                    <button
+                      type="button"
+                      style={{ padding: '2px 8px', borderRadius: 4, fontSize: '0.68rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer' }}
+                      onClick={() => { setLat(9.8959); setLng(76.7184); fetchGIS(9.8959, 76.7184); }}
+                    >
+                      Idukki (Thodupuzha)
+                    </button>
+                  </div>
                 </div>
 
                 {/* GIS Jurisdiction box */}
@@ -739,7 +772,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                   {gisLoading ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                       <div className="spinner" style={{ width: 14, height: 14, borderTopColor: 'var(--accent)' }} />
-                      <span>Querying PostGIS LSGD boundaries, roads & spatial context…</span>
+                      <span>Resolving location and ward boundaries…</span>
                     </div>
                   ) : gisResult ? (
                     <div>
@@ -874,10 +907,10 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                     }}
                   >
                     {duplicateLoading
-                      ? 'Checking PostGIS spatial duplicate index…'
+                      ? 'Checking for nearby similar reports…'
                       : duplicateResult?.is_duplicate
                       ? `⚠️ Similar Issue Already Reported (${duplicateResult.matches[0]?.distance_m}m away)`
-                      : 'PostGIS Duplicate Check: Verified Unique Location'}
+                      : 'Duplicate Check: Verified Unique Location'}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 1 }}>
                     {duplicateResult?.is_duplicate
@@ -938,7 +971,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                 </select>
                 {cvResult?.detected && (
                   <div style={{ fontSize: '0.72rem', color: 'var(--success)', marginTop: 4 }}>
-                    🤖 Auto-suggested by YOLO11 CV model: <strong>{cvResult.issue_type}</strong> ({Math.round(cvResult.confidence * 100)}% match)
+                    🤖 AI suggested category: <strong>{cvResult.issue_type}</strong> ({Math.round(cvResult.confidence * 100)}% confidence)
                   </div>
                 )}
               </div>
@@ -957,7 +990,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span style={{ fontSize: '1rem' }}>🛡️</span>
                       <span style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--text-primary)' }}>
-                        Duplicate Prevention (Megha's PostGIS Engine :8003)
+                        Duplicate Report Prevention Check
                       </span>
                     </div>
 
@@ -990,7 +1023,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                   {duplicateLoading && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: 'var(--accent)' }}>
                       <div className="spinner" style={{ width: 14, height: 14, borderTopColor: 'var(--accent)' }} />
-                      <span>Checking PostGIS /match spatial index within {radiusFilter}m…</span>
+                      <span>Checking for nearby similar reports within {radiusFilter}m…</span>
                     </div>
                   )}
 
@@ -1144,7 +1177,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
                           Statutory Jurisdiction & Legal Routing
                         </span>
                         <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: 8 }}>
-                          (Kerala Municipal RAG :8000)
+                          (Kerala Municipal Governance Engine)
                         </span>
                       </div>
                     </div>
@@ -1345,7 +1378,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
               {/* AI Verification Status */}
               <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
-                  AI Verification Engine (YOLO11 :8001)
+                  Automated Visual Defect Verification
                 </div>
                 {cvResult ? (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1364,7 +1397,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
               {/* GIS Jurisdiction */}
               <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
-                  Assigned Authority (GIS PostGIS :8003)
+                  Local Body & Road Ownership Resolution
                 </div>
                 <div className="flex-between">
                   <div style={{ fontWeight: 700, color: 'var(--accent)' }}>
@@ -1395,7 +1428,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
               {/* Megha's PostGIS Duplicate Match Review */}
               <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
-                  Duplicate Prevention (Megha's PostGIS :8003/match)
+                  Duplicate Location Check
                 </div>
                 {endorsedReportId ? (
                   <div style={{ color: 'var(--primary)', fontWeight: 600 }}>
@@ -1421,7 +1454,7 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
               {ragResult && (
                 <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#7C3AED', textTransform: 'uppercase', marginBottom: 4 }}>
-                    ⚖️ Statutory Jurisdiction & Governing Law (RAG :8000)
+                    ⚖️ Statutory Jurisdiction & Governing Law
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
