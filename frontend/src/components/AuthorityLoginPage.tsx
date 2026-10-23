@@ -36,12 +36,12 @@ export default function AuthorityLoginPage({ setView, onLoginSuccess }: Authorit
     <div style={{ maxWidth: 1040, margin: '0 auto', padding: '24px 16px 80px' }}>
       {/* Top Banner / Gov Header */}
       <div style={{
-        background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)',
+        background: 'linear-gradient(135deg, #0D2B55 0%, #1565C0 100%)',
         borderRadius: 20,
         padding: '36px 32px',
         color: '#fff',
-        border: '1px solid rgba(255,255,255,0.08)',
-        boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
+        border: '1px solid rgba(255,255,255,0.15)',
+        boxShadow: '0 12px 32px rgba(13,43,85,0.18)',
         marginBottom: 32,
         position: 'relative',
         overflow: 'hidden',
@@ -52,7 +52,7 @@ export default function AuthorityLoginPage({ setView, onLoginSuccess }: Authorit
           right: -40,
           width: 220,
           height: 220,
-          background: 'radial-gradient(circle, rgba(37,99,235,0.25) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, rgba(255,255,255,0.15) 0%, transparent 70%)',
           borderRadius: '50%',
           pointerEvents: 'none',
         }} />
@@ -63,12 +63,13 @@ export default function AuthorityLoginPage({ setView, onLoginSuccess }: Authorit
               width: 58,
               height: 58,
               borderRadius: 14,
-              background: 'linear-gradient(135deg, #F59E0B, #D97706)',
+              background: 'rgba(255,255,255,0.15)',
+              border: '1.5px solid rgba(255,255,255,0.3)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '1.9rem',
-              boxShadow: '0 8px 16px rgba(217,119,6,0.3)',
+              boxShadow: '0 4px 14px rgba(0,0,0,0.15)',
             }}>
               🏛️
             </div>
@@ -99,7 +100,7 @@ export default function AuthorityLoginPage({ setView, onLoginSuccess }: Authorit
           </div>
 
           <button
-            onClick={() => setView('home')}
+            onClick={() => setView('gateway')}
             style={{
               background: 'rgba(255,255,255,0.08)',
               border: '1px solid rgba(255,255,255,0.15)',

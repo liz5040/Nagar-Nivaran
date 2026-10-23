@@ -1,4 +1,5 @@
 import type { ReportSchema } from '../types/report';
+import { sendSmsNotification } from './notificationService';
 
 const QUEUE_KEY = 'nagar-nivaran:report-queue';
 const ALL_REPORTS_KEY = 'nagar-nivaran:all-reports';
@@ -95,6 +96,15 @@ export function updateReportStatus(id: string, syncStatus: ReportSchema['syncSta
   if (target) {
     target.syncStatus = syncStatus;
     writeStorage(ALL_REPORTS_KEY, all);
+    // Send SMS when the report is verified (if we have the citizen's phone)
+    if (syncStatus === 'synced') {
+      const phone = localStorage.getItem('nagar-nivaran:user-phone');
+      if (phone) {
+        const smsTitle = `🔔 ${target.issueType} – AI_VERIFIED`;
+        const smsBody = `Your complaint ${id} has been AI verified.`;
+        sendSmsNotification(phone, smsTitle, smsBody);
+      }
+    }
   }
 
   const queue = readStorage<ReportSchema>(QUEUE_KEY);

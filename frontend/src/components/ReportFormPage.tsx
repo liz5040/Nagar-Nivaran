@@ -15,9 +15,11 @@ import type {
   GISJurisdictionResult,
   DuplicateCheckResult,
 } from '../types/report';
+import type { CitizenUser } from '../types/citizen';
 
 interface ReportFormPageProps {
   setView: (v: View) => void;
+  citizen?: CitizenUser | null;
 }
 
 const ISSUE_TYPES = [
@@ -75,7 +77,7 @@ async function compressImageToBase64(file: File, maxWidth = 800, quality = 0.7):
 
 const STEPS = ['Photo & Location', 'Issue Details', 'Review & Submit'];
 
-export default function ReportFormPage({ setView }: ReportFormPageProps) {
+export default function ReportFormPage({ setView, citizen }: ReportFormPageProps) {
   const [step, setStep]           = useState(0);
   const [submitted, setSubmitted] = useState(false);
 
@@ -346,6 +348,9 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
         duplicateCheck: duplicateResult,
         endorsedReportId: endorsedReportId,
         ragRouting: ragResult,
+        citizenId: citizen?.id || null,
+        citizenName: citizen?.name || null,
+        citizenPhone: citizen?.phone || null,
       };
 
       enqueueReport(report);
