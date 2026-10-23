@@ -109,14 +109,16 @@ CONTEXT_POI_SQL = text("""
         ST_Distance(
             geometry::geography,
             ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
-        ) AS distance_m
+        ) AS distance_m,
+        category,
+        rationale
     FROM pois
     WHERE (amenity IN ('hospital', 'clinic', 'school', 'college', 'kindergarten', 'fire_station', 'bus_station')
            OR emergency = 'ambulance_station')
       AND ST_DWithin(
             geometry::geography,
             ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
-            1000
+            :radius_m
           )
     ORDER BY distance_m ASC
     LIMIT 1;
@@ -993,16 +995,19 @@ def context(req: ContextRequest):
             with engine.connect() as conn:
                 if _table_exists(conn, "pois"):
                     prow = conn.execute(
-                        CONTEXT_POI_SQL, {"lat": lat, "lon": lon}
+                        CONTEXT_POI_SQL, {"lat": lat, "lon": lon, "radius_m": 2500}
                     ).fetchone()
                     if prow:
                         is_emerg = prow[1] in ("hospital", "clinic", "ambulance_station", "fire_station")
+                        cat = prow[3] if len(prow) > 3 and prow[3] else ("emergency" if is_emerg else "education_child_safety")
+                        rat = prow[4] if len(prow) > 4 and prow[4] else ("Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes" if is_emerg else "Child & Student Safety: heavy concentration of kids, students & two-wheelers at peak hours")
                         poi_ctx = {
                             "name": prow[0],
                             "type": prow[1],
                             "distance_m": round(prow[2], 1),
-                            "category": "emergency" if is_emerg else "education_child_safety",
-                            "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes" if is_emerg else "Child & Student Safety: heavy concentration of kids, students & two-wheelers at peak hours",
+                            "category": cat,
+                            "rationale": rat,
+                            "source": "postgis_spatial_query",
                         }
         except Exception:
             pass

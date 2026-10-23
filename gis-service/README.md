@@ -1,4 +1,4 @@
-﻿# gis-service (port 8003)
+# gis-service (port 8003)
 
 Resolves GPS coordinates into jurisdictional context (local body, ward, road,
 responsible agency) and provides duplicate detection and spatial clustering
@@ -21,6 +21,7 @@ pip install -r requirements.txt
 python load_boundaries.py   # Kerala LSGD polygons  → local_bodies
 python load_roads.py        # OSM road network      → road_segments  (takes ~2 min first run)
 python load_wards.py        # OSM ward polygons     → wards          (graceful if empty)
+python load_pois.py         # Real OSM & emergency POIs → pois       (GiST indexed)
 python setup_reports.py     # test reports table    → reports
 
 # 4. Start the service
@@ -193,7 +194,7 @@ Return a GeoJSON FeatureCollection of spatially-clustered report hotspots
 | `road_segments` | `load_roads.py` | OSM road centre-lines with agency ownership |
 | `wards` | `load_wards.py` | Ward polygons (OSM admin_level 9/10) |
 | `reports` | `setup_reports.py` | Temp report points for duplicate testing |
-| `pois` | *(not yet loaded)* | Critical POIs — hospital, school, bus stop |
+| `pois` | `load_pois.py` | Real OSM & high-risk POIs — hospital, clinic, school, fire/ambulance station |
 
 ---
 
