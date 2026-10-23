@@ -522,6 +522,84 @@ function IssueDetail({
           </div>
         )}
 
+        {/* Before / After Photo Comparison + CV Repair Verification */}
+        {(report.afterPhotoBase64 || report.cvRepairVerification) && (
+          <div
+            style={{
+              background: report.cvRepairVerification?.status === 'VERIFIED'
+                ? '#ECFDF5'
+                : report.cvRepairVerification?.status === 'REJECTED'
+                  ? '#FEF2F2'
+                  : '#F8FAFC',
+              borderRadius: 10,
+              padding: '12px 14px',
+              border: `1.5px solid ${
+                report.cvRepairVerification?.status === 'VERIFIED'
+                  ? '#A7F3D0'
+                  : report.cvRepairVerification?.status === 'REJECTED'
+                    ? '#FECACA'
+                    : '#E2E8F0'
+              }`,
+            }}
+          >
+            <div style={{ fontSize: '.66rem', fontWeight: 800, color: '#0D2B55', textTransform: 'uppercase', marginBottom: 8 }}>
+              📸 Before / After Analysis
+            </div>
+
+            {/* Side-by-side photos */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+              <div>
+                <div style={{ fontSize: '.62rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>BEFORE</div>
+                {report.imageBase64 ? (
+                  <div style={{ height: 80, borderRadius: 6, overflow: 'hidden', border: '1px solid #CBD5E1' }}>
+                    <img src={report.imageBase64} alt="Before" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  </div>
+                ) : (
+                  <div style={{ height: 80, borderRadius: 6, background: '#F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.68rem', color: '#94A3B8' }}>No photo</div>
+                )}
+              </div>
+              <div>
+                <div style={{ fontSize: '.62rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>AFTER (Repair)</div>
+                {report.afterPhotoBase64 ? (
+                  <div style={{ height: 80, borderRadius: 6, overflow: 'hidden', border: `1.5px solid ${report.cvRepairVerification?.verified ? '#16A34A' : '#CBD5E1'}` }}>
+                    <img src={report.afterPhotoBase64} alt="After" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  </div>
+                ) : (
+                  <div style={{ height: 80, borderRadius: 6, background: '#F8FAFC', border: '1px dashed #CBD5E1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.68rem', color: '#94A3B8' }}>Pending upload</div>
+                )}
+              </div>
+            </div>
+
+            {/* CV Verification Result */}
+            {report.cvRepairVerification && (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                  <span style={{ fontSize: '.9rem' }}>
+                    {report.cvRepairVerification.status === 'VERIFIED' ? '✅' : report.cvRepairVerification.status === 'PENDING' ? '⚠️' : '❌'}
+                  </span>
+                  <span style={{
+                    fontSize: '.78rem', fontWeight: 800,
+                    color: report.cvRepairVerification.status === 'VERIFIED' ? '#065F46'
+                      : report.cvRepairVerification.status === 'PENDING' ? '#92400E'
+                      : '#991B1B',
+                  }}>
+                    CV Verdict: {report.cvRepairVerification.status}
+                  </span>
+                </div>
+                <div style={{ fontSize: '.72rem', color: '#334155', lineHeight: 1.4 }}>{report.cvRepairVerification.reason}</div>
+                {report.cvRepairVerification.metrics && (
+                  <div style={{ marginTop: 5, display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: '.66rem', color: '#64748B' }}>
+                    <span>Before: <strong>{report.cvRepairVerification.metrics.potholes_before}</strong> detections</span>
+                    <span>After: <strong>{report.cvRepairVerification.metrics.potholes_after}</strong> detections</span>
+                    <span>Similarity: <strong>{Math.round(report.cvRepairVerification.metrics.similarity_score * 100)}%</strong></span>
+                    <span>Cleared: <strong>{report.cvRepairVerification.metrics.potholes_cleared ? 'Yes ✅' : 'No ❌'}</strong></span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Audit Trail Timeline */}
         {report.audit && report.audit.length > 0 && (
           <div>
@@ -655,12 +733,54 @@ function ActionModal({
   const [scheduledDate, setScheduledDate] = useState('');
   const [afterPhoto, setAfterPhoto] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [cvVerifying, setCvVerifying] = useState(false);
+  const [cvResult, setCvResult] = useState<ReportSchema['cvRepairVerification'] | null>(null);
   const afterPhotoRef = useRef<HTMLInputElement>(null);
 
   async function handleAfterPhoto(file: File) {
     const reader = new FileReader();
-    reader.onload = (e) => setAfterPhoto(e.target?.result as string);
+    reader.onload = (e) => {
+      setAfterPhoto(e.target?.result as string);
+      setCvResult(null); // reset previous result when new photo chosen
+    };
     reader.readAsDataURL(file);
+  }
+
+  async function analyseWithCV() {
+    if (!afterPhoto || !report.imageBase64) return;
+    setCvVerifying(true);
+    setCvResult(null);
+    try {
+      // Convert base64 strings to Blobs for multipart upload
+      function b64toBlob(b64: string, mime = 'image/jpeg'): Blob {
+        const arr = b64.split(',');
+        const bstr = atob(arr[arr.length - 1]);
+        const bytes = new Uint8Array(bstr.length);
+        for (let i = 0; i < bstr.length; i++) bytes[i] = bstr.charCodeAt(i);
+        return new Blob([bytes], { type: mime });
+      }
+      const formData = new FormData();
+      formData.append('before_image', b64toBlob(report.imageBase64), 'before.jpg');
+      formData.append('after_image', b64toBlob(afterPhoto), 'after.jpg');
+
+      const res = await fetch('http://localhost:8001/verify-repair', {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) throw new Error(`CV service error: ${res.status}`);
+      const data = await res.json();
+      setCvResult(data as ReportSchema['cvRepairVerification']);
+    } catch (err) {
+      // If CV service unreachable, mark as PENDING so officer can still resolve
+      setCvResult({
+        status: 'PENDING',
+        verified: false,
+        reason: 'CV service unavailable — manual verification required.',
+      });
+    } finally {
+      setCvVerifying(false);
+    }
   }
 
   async function handleSubmit() {
@@ -683,7 +803,8 @@ function ActionModal({
           report.id,
           officer,
           note || 'Physical maintenance completed and verified on-site',
-          afterPhoto || undefined
+          afterPhoto || undefined,
+          cvResult || undefined
         );
       } else if (type === 'reassign') {
         reassignIssue(report.id, officer, toDept, note || 'Reassigned to statutory department');
@@ -841,22 +962,116 @@ function ActionModal({
             />
           </div>
 
-          {/* After Photo Upload for Resolution */}
+          {/* After Photo Upload for Resolution + CV Verification */}
           {type === 'resolve' && (
-            <div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <label style={{ display: 'block', fontSize: '.75rem', fontWeight: 700, color: '#334155', marginBottom: 5 }}>
-                After-Repair Evidence Photo (Recommended)
+                📸 After-Repair Evidence Photo <span style={{ color: '#DC2626' }}>*Required for CV Verification</span>
               </label>
+
+              {/* Before/After side-by-side preview */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: '.65rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>BEFORE (Citizen Photo)</div>
+                  {report.imageBase64 ? (
+                    <div style={{ height: 90, borderRadius: 6, overflow: 'hidden', border: '1px solid #CBD5E1' }}>
+                      <img src={report.imageBase64} alt="Before" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    </div>
+                  ) : (
+                    <div style={{ height: 90, borderRadius: 6, background: '#F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.72rem', color: '#94A3B8' }}>No photo</div>
+                  )}
+                </div>
+                <div>
+                  <div style={{ fontSize: '.65rem', color: '#64748B', fontWeight: 700, marginBottom: 3 }}>AFTER (Upload here)</div>
+                  {afterPhoto ? (
+                    <div style={{ height: 90, borderRadius: 6, overflow: 'hidden', border: `1.5px solid ${cvResult?.verified ? '#16A34A' : cvResult ? '#DC2626' : '#CBD5E1'}` }}>
+                      <img src={afterPhoto} alt="After" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    </div>
+                  ) : (
+                    <div style={{ height: 90, borderRadius: 6, background: '#F8FAFC', border: '2px dashed #CBD5E1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.72rem', color: '#94A3B8', cursor: 'pointer' }}
+                      onClick={() => afterPhotoRef.current?.click()}>
+                      Click to upload
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <input
                 ref={afterPhotoRef}
                 type="file"
                 accept="image/*"
                 onChange={(e) => e.target.files?.[0] && handleAfterPhoto(e.target.files[0])}
-                style={{ fontSize: '.8rem' }}
+                style={{ display: 'none' }}
               />
-              {afterPhoto && (
-                <div style={{ marginTop: 8, height: 90, borderRadius: 6, overflow: 'hidden', border: '1px solid #16A34A' }}>
-                  <img src={afterPhoto} alt="After" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {!afterPhoto && (
+                <button
+                  type="button"
+                  onClick={() => afterPhotoRef.current?.click()}
+                  style={{ padding: '7px 14px', borderRadius: 8, border: '1.5px solid #CBD5E1', background: '#F8FAFC', color: '#334155', fontSize: '.78rem', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  📁 Browse After-Repair Photo
+                </button>
+              )}
+
+              {/* CV Analyse Button */}
+              {afterPhoto && !cvResult && (
+                <button
+                  type="button"
+                  onClick={analyseWithCV}
+                  disabled={cvVerifying}
+                  style={{
+                    padding: '9px 14px', borderRadius: 8, border: 'none',
+                    background: cvVerifying ? '#94A3B8' : '#1565C0', color: '#FFFFFF',
+                    fontSize: '.8rem', fontWeight: 700, cursor: cvVerifying ? 'not-allowed' : 'pointer',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                  }}
+                >
+                  {cvVerifying ? (
+                    <><span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span> Analysing with YOLO AI…</>
+                  ) : (
+                    <>🤖 Verify Repair with CV Analysis</>
+                  )}
+                </button>
+              )}
+
+              {/* CV Result Badge */}
+              {cvResult && (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: cvResult.status === 'VERIFIED' ? '#ECFDF5' : cvResult.status === 'PENDING' ? '#FFFBEB' : '#FEF2F2',
+                    border: `1.5px solid ${cvResult.status === 'VERIFIED' ? '#A7F3D0' : cvResult.status === 'PENDING' ? '#FCD34D' : '#FECACA'}`,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <span style={{ fontSize: '1rem' }}>
+                      {cvResult.status === 'VERIFIED' ? '✅' : cvResult.status === 'PENDING' ? '⚠️' : '❌'}
+                    </span>
+                    <span style={{
+                      fontSize: '.82rem', fontWeight: 800,
+                      color: cvResult.status === 'VERIFIED' ? '#065F46' : cvResult.status === 'PENDING' ? '#92400E' : '#991B1B',
+                    }}>
+                      CV Analysis: {cvResult.status}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '.74rem', color: '#334155', lineHeight: 1.4 }}>{cvResult.reason}</div>
+                  {cvResult.metrics && (
+                    <div style={{ marginTop: 6, display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: '.68rem', color: '#64748B' }}>
+                      <span>Before: <strong>{cvResult.metrics.potholes_before}</strong> detections</span>
+                      <span>After: <strong>{cvResult.metrics.potholes_after}</strong> detections</span>
+                      <span>Similarity: <strong>{Math.round(cvResult.metrics.similarity_score * 100)}%</strong></span>
+                    </div>
+                  )}
+                  {cvResult.status !== 'VERIFIED' && (
+                    <button
+                      type="button"
+                      onClick={() => setCvResult(null)}
+                      style={{ marginTop: 6, fontSize: '.7rem', color: '#1565C0', background: 'none', border: 'none', cursor: 'pointer', padding: 0, textDecoration: 'underline' }}
+                    >
+                      Try with a different photo
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -875,9 +1090,13 @@ function ActionModal({
           </button>
           <button
             onClick={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || (type === 'resolve' && !!afterPhoto && !cvResult)}
+            title={type === 'resolve' && afterPhoto && !cvResult ? 'Please run CV analysis first' : undefined}
             style={{
-              padding: '9px 20px', borderRadius: 50, border: 'none', background: '#0D2B55', color: '#FFFFFF', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer',
+              padding: '9px 20px', borderRadius: 50, border: 'none',
+              background: (type === 'resolve' && afterPhoto && !cvResult) ? '#94A3B8' : '#0D2B55',
+              color: '#FFFFFF', fontSize: '.8rem', fontWeight: 700,
+              cursor: (type === 'resolve' && afterPhoto && !cvResult) ? 'not-allowed' : 'pointer',
               boxShadow: '0 3px 10px rgba(13,43,85,0.25)',
             }}
           >

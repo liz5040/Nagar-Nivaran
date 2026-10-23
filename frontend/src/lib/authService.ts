@@ -267,12 +267,13 @@ export function markInProgress(reportId: string, officer: OfficerUser, note?: st
   return updated;
 }
 
-/** Mark resolved with optional after-photo */
+/** Mark resolved with optional after-photo and CV repair verification */
 export function markResolved(
   reportId: string,
   officer: OfficerUser,
   note: string,
-  afterPhotoBase64?: string
+  afterPhotoBase64?: string,
+  cvRepairVerification?: ReportSchema['cvRepairVerification']
 ): ReportSchema | null {
   const reports = getAllReports();
   const target = reports.find((r) => r.id === reportId);
@@ -291,6 +292,7 @@ export function markResolved(
     syncStatus: 'synced',
     resolvedAt: new Date().toISOString(),
     afterPhotoBase64: afterPhotoBase64 || target.afterPhotoBase64,
+    cvRepairVerification: cvRepairVerification || target.cvRepairVerification || null,
     audit: [...(target.audit || []), entry],
   };
   saveReport(updated);

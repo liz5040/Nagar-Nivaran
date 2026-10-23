@@ -466,55 +466,71 @@ function ReportCardItem({
   const sev = SEVERITY_CONFIG[sevKey] || SEVERITY_CONFIG.HIGH;
   const imgSrc = report.imageBase64 ? `data:image/jpeg;base64,${report.imageBase64}` : null;
 
-  // Lifecycle Timeline Steps
+  // Lifecycle Timeline Steps — driven by actual stage
+  const stage = report.stage || 'REPORTED';
   const TIMELINE_STEPS = [
     {
       title: 'Submitted',
       desc: 'Citizen photo & high-precision GPS recorded',
       done: true,
-      active: false,
+      active: stage === 'REPORTED',
     },
     {
       title: 'AI Verified',
-      desc: `YOLO defect scan verified (${Math.round(cv.confidence * 100)}% confidence · ${cv.severity} severity)`,
-      done: true,
-      active: false,
+      desc: `YOLO11 scan verified (${Math.round(cv.confidence * 100)}% confidence · ${cv.severity} severity)`,
+      done: ['AI_VERIFIED', 'ROUTED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
+      active: stage === 'AI_VERIFIED',
     },
     {
       title: 'GIS Routed',
       desc: `${gis.local_body} (${gis.district || 'Ernakulam'} District)`,
-      done: true,
-      active: false,
+      done: ['ROUTED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
+      active: stage === 'ROUTED',
     },
     {
       title: 'Work Order Assigned',
       desc: report.workOrderId
-        ? `Work Order ${report.workOrderId} assigned to ${report.assignedOfficerName || 'Assistant Executive Engineer'}`
-        : 'Dispatched to responsible division engineer',
-      done: Boolean(report.workOrderId || isResolved || isReopened),
-      active: report.stage === 'ASSIGNED',
+        ? `Work Order ${report.workOrderId} — ${report.assignedOfficerName || 'Field Officer'}`
+        : report.assignedOfficerName
+          ? `Assigned to ${report.assignedOfficerName} (${report.assignedDept || 'Department'})`
+          : 'Awaiting department assignment',
+      done: ['ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
+      active: stage === 'ASSIGNED',
     },
     {
-      title: 'Repair & Resolution',
-      desc: isResolved
-        ? `Marked Resolved on ${formatDate(report.resolvedAt)} by ${report.assignedOfficerName || 'PWD Team'}`
-        : 'Maintenance crew executing on-site repairs',
-      done: isResolved || isConfirmed,
-      active: report.stage === 'IN_PROGRESS',
+      title: 'Repair In Progress',
+      desc: stage === 'IN_PROGRESS'
+        ? 'Field maintenance crew actively working on-site'
+        : isResolved || isReopened
+          ? `Repair completed — marked resolved${report.resolvedAt ? ` on ${formatDate(report.resolvedAt)}` : ''}`
+          : 'Awaiting crew deployment',
+      done: ['IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
+      active: stage === 'IN_PROGRESS',
+    },
+    {
+      title: 'CV Repair Verified',
+      desc: report.cvRepairVerification
+        ? `${report.cvRepairVerification.status}: ${report.cvRepairVerification.reason}`
+        : isResolved
+          ? 'Authority submitted after-photo for CV analysis'
+          : 'Pending authority resolution upload',
+      done: Boolean(report.cvRepairVerification),
+      active: isResolved && !report.cvRepairVerification,
+      cvStatus: report.cvRepairVerification?.status,
     },
     {
       title: isReopened
         ? 'Reopened by Citizen'
         : isConfirmed
-        ? 'Resolution Verified'
-        : 'Citizen Verification',
+          ? 'Resolution Confirmed'
+          : 'Citizen Verification',
       desc: isConfirmed
-        ? `Verified & Rated ${report.citizenRating || 5}/5★ by citizen`
+        ? `Rated ${report.citizenRating || 5}/5★ — Ticket Closed`
         : isReopened
-        ? `Complaint Reopened: "${report.citizenReopenReason || 'Substandard repair'}"`
-        : isResolved
-        ? 'Awaiting your sign-off to close ticket'
-        : 'Pending authority resolution before citizen review',
+          ? `Reopened: "${report.citizenReopenReason || 'Substandard repair'}"`
+          : isResolved
+            ? 'Your sign-off required to close this ticket'
+            : 'Awaiting authority resolution before review',
       done: isConfirmed,
       active: isResolved && !isConfirmed && !isReopened,
       isReopenedState: isReopened,
@@ -829,7 +845,7 @@ function ReportCardItem({
                 </div>
               </div>
 
-              {/* Before & After Photo Comparison */}
+              {/* Before & After Photo Comparison with CV Verification */}
               <div style={{ marginBottom: 18 }}>
                 <div
                   style={{
@@ -847,6 +863,7 @@ function ReportCardItem({
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                     gap: 14,
+                    marginBottom: 12,
                   }}
                 >
                   {/* Before */}
@@ -894,7 +911,7 @@ function ReportCardItem({
                   {/* After */}
                   <div
                     style={{
-                      border: '1px solid #E2E8F0',
+                      border: `1.5px solid ${report.cvRepairVerification?.verified ? '#16A34A' : '#E2E8F0'}`,
                       borderRadius: 10,
                       overflow: 'hidden',
                       background: '#F8FAFC',
@@ -903,13 +920,21 @@ function ReportCardItem({
                     <div
                       style={{
                         padding: '6px 12px',
-                        background: '#16A34A',
+                        background: report.cvRepairVerification?.verified ? '#16A34A' : '#64748B',
                         color: '#fff',
                         fontSize: '.7rem',
                         fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
                       }}
                     >
-                      AFTER (Official Contractor Repair)
+                      <span>AFTER (Official Repair)</span>
+                      {report.cvRepairVerification && (
+                        <span style={{ fontSize: '.65rem', opacity: 0.9 }}>
+                          {report.cvRepairVerification.status === 'VERIFIED' ? '✅ CV Verified' : report.cvRepairVerification.status === 'PENDING' ? '⚠️ Pending' : '❌ Not Verified'}
+                        </span>
+                      )}
                     </div>
                     <div
                       style={{
@@ -918,20 +943,69 @@ function ReportCardItem({
                         flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        background: '#ECFDF5',
+                        background: report.afterPhotoBase64 ? 'transparent' : '#ECFDF5',
                         color: '#065F46',
+                        overflow: 'hidden',
                       }}
                     >
-                      <span style={{ fontSize: '2.2rem' }}>🛣️</span>
-                      <span style={{ fontSize: '.75rem', fontWeight: 700, marginTop: 4 }}>
-                        Dense Bituminous Macadam Patched
-                      </span>
-                      <span style={{ fontSize: '.65rem', color: '#047857' }}>
-                        Verified on-site by PWD Inspector
-                      </span>
+                      {report.afterPhotoBase64 ? (
+                        <img
+                          src={report.afterPhotoBase64}
+                          alt="After"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <>
+                          <span style={{ fontSize: '2.2rem' }}>🛣️</span>
+                          <span style={{ fontSize: '.75rem', fontWeight: 700, marginTop: 4 }}>
+                            Repair Completed
+                          </span>
+                          <span style={{ fontSize: '.65rem', color: '#047857' }}>
+                            After photo pending upload by authority
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
+
+                {/* CV Repair Verification Badge */}
+                {report.cvRepairVerification && (
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      background: report.cvRepairVerification.status === 'VERIFIED' ? '#ECFDF5' : report.cvRepairVerification.status === 'PENDING' ? '#FFFBEB' : '#FEF2F2',
+                      border: `1.5px solid ${report.cvRepairVerification.status === 'VERIFIED' ? '#A7F3D0' : report.cvRepairVerification.status === 'PENDING' ? '#FCD34D' : '#FECACA'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: '1.1rem' }}>
+                        {report.cvRepairVerification.status === 'VERIFIED' ? '✅' : report.cvRepairVerification.status === 'PENDING' ? '⚠️' : '❌'}
+                      </span>
+                      <span style={{
+                        fontWeight: 800, fontSize: '.85rem',
+                        color: report.cvRepairVerification.status === 'VERIFIED' ? '#065F46' : report.cvRepairVerification.status === 'PENDING' ? '#92400E' : '#991B1B',
+                      }}>
+                        🤖 AI Repair Verification: {report.cvRepairVerification.status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '.76rem', color: '#334155', lineHeight: 1.4 }}>
+                      {report.cvRepairVerification.reason}
+                    </div>
+                    {report.cvRepairVerification.metrics && (
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: '.7rem', color: '#64748B', marginTop: 2 }}>
+                        <span>Before: <strong>{report.cvRepairVerification.metrics.potholes_before}</strong> potholes detected</span>
+                        <span>After: <strong>{report.cvRepairVerification.metrics.potholes_after}</strong> detected</span>
+                        <span>Image Similarity: <strong>{Math.round(report.cvRepairVerification.metrics.similarity_score * 100)}%</strong></span>
+                        <span>Cleared: <strong>{report.cvRepairVerification.metrics.potholes_cleared ? 'Yes ✅' : 'No ❌'}</strong></span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Action Form: Confirm or Reopen */}
@@ -1383,6 +1457,10 @@ function ReportCardItem({
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
                 {TIMELINE_STEPS.map((s, idx) => {
+                  const cvDone = s.done && (s as any).cvStatus === 'VERIFIED';
+                  const cvRejected = s.done && (s as any).cvStatus === 'REJECTED';
+                  const dotColor = cvRejected ? '#DC2626' : cvDone ? '#16A34A' : s.done ? '#16A34A' : s.isReopenedState ? '#9333EA' : s.active ? '#F59E0B' : '#F1F5F9';
+                  const textColor = cvRejected ? '#DC2626' : cvDone ? '#15803D' : s.done ? '#15803D' : s.isReopenedState ? '#9333EA' : s.active ? '#B45309' : '#64748B';
                   return (
                     <div key={s.title} style={{ position: 'relative' }}>
                       <div
@@ -1393,22 +1471,8 @@ function ReportCardItem({
                           width: 22,
                           height: 22,
                           borderRadius: '50%',
-                          background: s.done
-                            ? '#16A34A'
-                            : s.isReopenedState
-                            ? '#9333EA'
-                            : s.active
-                            ? '#F59E0B'
-                            : '#F1F5F9',
-                          border: `2px solid ${
-                            s.done
-                              ? '#16A34A'
-                              : s.isReopenedState
-                              ? '#9333EA'
-                              : s.active
-                              ? '#F59E0B'
-                              : '#CBD5E1'
-                          }`,
+                          background: dotColor,
+                          border: `2px solid ${dotColor === '#F1F5F9' ? '#CBD5E1' : dotColor}`,
                           color: s.done || s.active || s.isReopenedState ? '#FFFFFF' : '#64748B',
                           fontSize: s.done ? '0.75rem' : '0.65rem',
                           display: 'flex',
@@ -1417,7 +1481,7 @@ function ReportCardItem({
                           fontWeight: 800,
                         }}
                       >
-                        {s.done ? '✓' : s.isReopenedState ? '🔄' : idx + 1}
+                        {cvRejected ? '❌' : s.done ? '✓' : s.isReopenedState ? '🔄' : idx + 1}
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1425,13 +1489,7 @@ function ReportCardItem({
                           style={{
                             fontWeight: s.done || s.active || s.isReopenedState ? 700 : 500,
                             fontSize: '0.88rem',
-                            color: s.done
-                              ? '#15803D'
-                              : s.isReopenedState
-                              ? '#9333EA'
-                              : s.active
-                              ? '#B45309'
-                              : '#64748B',
+                            color: textColor,
                           }}
                         >
                           {s.title}
@@ -1450,6 +1508,21 @@ function ReportCardItem({
                             }}
                           >
                             Active Stage
+                          </span>
+                        )}
+                        {(s as any).cvStatus && (
+                          <span
+                            style={{
+                              background: (s as any).cvStatus === 'VERIFIED' ? '#ECFDF5' : (s as any).cvStatus === 'REJECTED' ? '#FEF2F2' : '#FFFBEB',
+                              color: (s as any).cvStatus === 'VERIFIED' ? '#065F46' : (s as any).cvStatus === 'REJECTED' ? '#991B1B' : '#92400E',
+                              border: `1px solid ${(s as any).cvStatus === 'VERIFIED' ? '#A7F3D0' : (s as any).cvStatus === 'REJECTED' ? '#FECACA' : '#FCD34D'}`,
+                              fontSize: '0.65rem',
+                              padding: '2px 8px',
+                              borderRadius: 20,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {(s as any).cvStatus}
                           </span>
                         )}
                       </div>

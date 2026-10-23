@@ -196,6 +196,20 @@ export interface ReportSchema {
   assignedOfficerName?: string | null;
   assignedDept?: string | null;
   afterPhotoBase64?: string | null;
+  cvRepairVerification?: {
+    status: 'VERIFIED' | 'REJECTED' | 'PENDING';
+    verified: boolean;
+    reason: string;
+    metrics?: {
+      potholes_before: number;
+      potholes_after: number;
+      potholes_cleared: boolean;
+      similarity_score: number;
+      required_similarity: number;
+      location_matched: boolean;
+      gps_distance_meters?: number | null;
+    };
+  } | null;
   conflictFlag?: JurisdictionConflict | null;
   audit?: AuditEntry[];
   citizenReopened?: boolean;
