@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { View } from '../App';
-import { getAllReports, syncQueuedReports } from '../lib/offlineQueue';
-import { formatWard } from '../lib/gisService';
+import { getAllReports, saveReport, syncQueuedReports } from '../lib/offlineQueue';
+import { formatWard, formatAgencyOwner, formatPOIType, generateRoadAssetHistory } from '../lib/gisService';
 import { formatImageSrc, type ReportSchema } from '../types/report';
 import type { CitizenUser } from '../types/citizen';
 import { confirmResolution, reopenComplaint, getCurrentCitizen } from '../lib/citizenAuthService';
@@ -79,12 +79,13 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
             ward_name_ml: null,
           },
           road: {
-            road_segment_id: 1042,
-            road_name: 'Puthencruz - Kolenchery Corridor (SH 41)',
+            road_segment_id: 8060,
+            road_name: 'Shornur Road (SH 22) / Punkunnam Jn',
             highway_type: 'secondary',
             importance: 'major',
             agency_owner: 'Kerala PWD (Roads Wing)',
-            distance_m: 6.8,
+            distance_m: 7.4,
+            asset_history: generateRoadAssetHistory(8060, 'Shornur Road (SH 22) / Punkunnam Jn'),
           },
           nearest_critical_poi: {
             name: 'Community Health Centre Puthencruz',
@@ -429,12 +430,13 @@ function ReportCardItem({
       ward_name: 'Pannikuzhy',
     },
     road: {
-      road_segment_id: 1042,
-      road_name: 'Puthencruz - Kolenchery Corridor (SH 41)',
+      road_segment_id: 8060,
+      road_name: 'Shornur Road (SH 22) / Punkunnam Jn',
       highway_type: 'secondary',
       importance: 'major',
       agency_owner: 'Kerala PWD (Roads Wing)',
-      distance_m: 6.8,
+      distance_m: 7.4,
+      asset_history: generateRoadAssetHistory(8060, 'Shornur Road (SH 22) / Punkunnam Jn'),
     },
     is_critical_zone: true,
   };
@@ -1368,6 +1370,172 @@ function ReportCardItem({
               <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: 4 }}>
                 District: <strong>{gis.district || 'Ernakulam'}</strong> · Ward:{' '}
                 <strong>{formatWard(gis.ward)}</strong>
+              </div>
+
+              {/* Snapped Road Context */}
+              {gis.road && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                    <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                      🛣️ {gis.road.road_name} ({gis.road.highway_type || 'corridor'})
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.65rem',
+                        fontWeight: 700,
+                        padding: '1px 6px',
+                        borderRadius: 4,
+                        background: '#E0F2FE',
+                        color: '#0369A1',
+                      }}
+                    >
+                      {formatAgencyOwner(gis.road.agency_owner)}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                    Snapped distance: {gis.road.distance_m}m · Tier: {gis.road.importance || 'major'}
+                    {gis.road.road_segment_id ? ` · Segment ID: #${gis.road.road_segment_id}` : ''}
+                  </div>
+
+                  {/* Snapped Road Asset History & Recurrence Signal */}
+                  {(gis.road.asset_history || gis.asset_history) && (() => {
+                    const hist = gis.road.asset_history || gis.asset_history!;
+                    if (hist.total_reports === 0) {
+                      return (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            padding: '4px 8px',
+                            borderRadius: 4,
+                            background: '#F8FAFC',
+                            border: '1px solid #E2E8F0',
+                            fontSize: '0.68rem',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          📋 Asset History: No prior complaints registered on this segment
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          padding: '6px 8px',
+                          borderRadius: 4,
+                          background: hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FFFBEB' : '#F8FAFC',
+                          border: `1px solid ${hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FDE68A' : '#E2E8F0'}`,
+                          fontSize: '0.69rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                          <span style={{ fontWeight: 700, color: hist.recurrence_level === 'HIGH' ? '#B45309' : '#334155' }}>
+                            🔄 Asset History (Segment #{hist.road_segment_id})
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '0.6rem',
+                              fontWeight: 800,
+                              padding: '1px 5px',
+                              borderRadius: 3,
+                              background: hist.recurrence_level === 'HIGH' ? '#FEF3C7' : '#E2E8F0',
+                              color: hist.recurrence_level === 'HIGH' ? '#92400E' : '#475569',
+                            }}
+                          >
+                            ⚡ {hist.recurrence_level} RECURRENCE
+                          </span>
+                        </div>
+                        <div style={{ color: '#1E293B', marginTop: 2, fontWeight: 500 }}>
+                          {hist.summary}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* Critical POI Proximity / Critical Zone */}
+              {gis.is_critical_zone && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '6px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--danger-bg)',
+                    border: '1px solid var(--danger-border)',
+                    fontSize: '0.72rem',
+                    color: 'var(--danger)',
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <span>🚨</span>
+                  <span>
+                    High Risk Prone Area: {gis.nearest_critical_poi ? `${gis.nearest_critical_poi.name} within ${gis.nearest_critical_poi.distance_m}m (${formatPOIType(gis.nearest_critical_poi.type)} - Escalated Priority)` : 'Arterial Corridor (Escalated Priority)'}
+                  </span>
+                </div>
+              )}
+
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6 }}>
+                Coordinates: {report.location.latitude.toFixed(5)}°N, {report.location.longitude.toFixed(5)}°E
+              </div>
+            </div>
+
+            {/* PostGIS Duplicate Prevention Box */}
+            <div
+              style={{
+                padding: '14px 16px',
+                borderRadius: 'var(--radius)',
+                background: '#FFFFFF',
+                border: report.endorsedReportId
+                  ? '1px solid var(--primary)'
+                  : report.duplicateCheck?.is_duplicate
+                  ? '1px solid var(--warning-border)'
+                  : '1px solid var(--success-border)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                  🛡️ Duplicate Check (:8003/match)
+                </span>
+                <span
+                  style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '4px',
+                    background: report.endorsedReportId ? '#EFF6FF' : report.duplicateCheck?.is_duplicate ? '#FFFBEB' : '#ECFDF5',
+                    color: report.endorsedReportId ? '#1D4ED8' : report.duplicateCheck?.is_duplicate ? '#D97706' : '#15803D',
+                    border: `1px solid ${report.endorsedReportId ? '#BFDBFE' : report.duplicateCheck?.is_duplicate ? '#FDE68A' : '#A7F3D0'}`,
+                  }}
+                >
+                  {report.endorsedReportId ? '👍 Endorsement' : report.duplicateCheck?.is_duplicate ? '⚠️ Flagged' : '✓ Unique'}
+                </span>
+              </div>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                {report.endorsedReportId
+                  ? `Endorsed Ticket #${report.endorsedReportId}`
+                  : report.duplicateCheck?.is_duplicate
+                  ? `Nearby Match (${report.duplicateCheck.matches?.[0]?.distance_m ?? 12}m away)`
+                  : 'Verified Unique Defect'}
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                {report.endorsedReportId
+                  ? 'Priority vote registered on existing ticket without work order duplication.'
+                  : report.duplicateCheck?.is_duplicate
+                  ? `Acknowledged nearby ticket #${report.duplicateCheck.matches?.[0]?.id ?? ''} within ${report.duplicateCheck.radius_m ?? 50}m.`
+                  : 'Zero duplicate complaints found in PostGIS spatial buffer.'}
               </div>
             </div>
 

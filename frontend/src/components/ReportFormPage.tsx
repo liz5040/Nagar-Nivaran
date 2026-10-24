@@ -6,6 +6,7 @@ import {
   resolveFullGISJurisdiction,
   formatWard,
   formatAgencyOwner,
+  formatPOIType,
 } from '../lib/gisService';
 import { queryRagRouting } from '../lib/ragService';
 import type { RouteResponse } from '../lib/ragService';
@@ -436,9 +437,16 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
                 🛣️ Snapped Corridor: {gisResult.road.road_name} ({gisResult.road.highway_type}) · {formatAgencyOwner(gisResult.road.agency_owner)}
               </div>
             )}
+            {(gisResult?.road?.asset_history || gisResult?.asset_history) &&
+              (gisResult.road?.asset_history || gisResult.asset_history)!.total_reports > 0 && (
+                <div style={{ fontSize: '0.7rem', color: '#B45309', marginTop: 2, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span>🔄</span>
+                  <span>Asset History: {(gisResult.road?.asset_history || gisResult.asset_history)?.summary}</span>
+                </div>
+              )}
             {gisResult?.is_critical_zone && (
               <div style={{ fontSize: '0.7rem', color: 'var(--danger)', marginTop: 2, fontWeight: 700 }}>
-                🚨 High-Priority Critical Zone Verified
+                🚨 High Risk Prone Area Verified
               </div>
             )}
           </div>
@@ -817,7 +825,7 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
                         <div
                           style={{
                             marginTop: 10,
-                            padding: '8px 10px',
+                            padding: '10px 12px',
                             borderRadius: 'var(--radius-sm)',
                             background: '#F8FAFC',
                             border: '1px solid var(--border)',
@@ -842,37 +850,131 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
                           </div>
                           <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                             Snapped distance: {gisResult.road.distance_m}m · Importance: {gisResult.road.importance || 'local'}
+                            {gisResult.road.road_segment_id ? ` · Segment ID: #${gisResult.road.road_segment_id}` : ''}
                           </div>
+
+                          {/* Asset History & Recurrence Signal */}
+                          {(gisResult.road.asset_history || gisResult.asset_history) && (() => {
+                            const hist = gisResult.road.asset_history || gisResult.asset_history!;
+                            if (hist.total_reports === 0) {
+                              return (
+                                <div
+                                  style={{
+                                    marginTop: 8,
+                                    padding: '6px 10px',
+                                    borderRadius: 6,
+                                    background: '#F8FAFC',
+                                    border: '1px solid #E2E8F0',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    fontSize: '0.7rem',
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                    <span>📋</span>
+                                    <span>
+                                      <strong>Asset History (Segment #{hist.road_segment_id}):</strong> No prior complaints registered on this segment
+                                    </span>
+                                  </div>
+                                  <span
+                                    style={{
+                                      fontSize: '0.62rem',
+                                      fontWeight: 700,
+                                      padding: '1px 6px',
+                                      borderRadius: 4,
+                                      background: '#F1F5F9',
+                                      color: '#64748B',
+                                    }}
+                                  >
+                                    Clean Record
+                                  </span>
+                                </div>
+                              );
+                            }
+                            return (
+                              <div
+                                style={{
+                                  marginTop: 8,
+                                  padding: '8px 10px',
+                                  borderRadius: 6,
+                                  background: hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FFFBEB' : '#F1F5F9',
+                                  border: `1px solid ${hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FDE68A' : '#CBD5E1'}`,
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.74rem', fontWeight: 700, color: hist.recurrence_level === 'HIGH' ? '#B45309' : '#334155' }}>
+                                    <span>🔄</span>
+                                    <span>Asset History (Segment #{hist.road_segment_id})</span>
+                                  </div>
+                                  <span
+                                    style={{
+                                      fontSize: '0.63rem',
+                                      fontWeight: 800,
+                                      padding: '2px 7px',
+                                      borderRadius: 4,
+                                      background: hist.recurrence_level === 'HIGH' ? '#FEF3C7' : '#E2E8F0',
+                                      color: hist.recurrence_level === 'HIGH' ? '#92400E' : '#475569',
+                                      border: `1px solid ${hist.recurrence_level === 'HIGH' ? '#FCD34D' : '#CBD5E1'}`,
+                                      letterSpacing: '0.04em',
+                                    }}
+                                  >
+                                    ⚡ {hist.recurrence_level} RECURRENCE SIGNAL
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: '#1E293B', fontWeight: 600, marginTop: 4 }}>
+                                  {hist.summary}
+                                </div>
+                                <div style={{ display: 'flex', gap: 10, marginTop: 4, fontSize: '0.67rem', color: '#64748B', flexWrap: 'wrap' }}>
+                                  {hist.resolved_count > 0 && <span>Avg Repair: <strong>{hist.avg_repair_days} days</strong> • </span>}
+                                  <span>Resolved: <strong>{hist.resolved_count}/{hist.total_reports}</strong></span>
+                                  <span>•</span>
+                                  <span>Recurrence Score: <strong>{Math.round(hist.recurrence_score * 100)}%</strong> (Priority Engine Input)</span>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
 
-                      {/* Critical POI / Critical Zone Indicator (Megha's /context) */}
+                      {/* High Risk Prone Area Indicator (Hospitals, Clinics, Ambulance & Fire Stations, Schools, Colleges, Anganwadis) */}
                       {gisResult.is_critical_zone && (
                         <div
                           style={{
                             marginTop: 8,
-                            padding: '6px 10px',
+                            padding: '8px 10px',
                             borderRadius: 'var(--radius-sm)',
                             background: 'var(--danger-bg)',
                             border: '1px solid var(--danger-border)',
                             display: 'flex',
-                            alignItems: 'center',
-                            gap: 6,
+                            flexDirection: 'column',
+                            gap: 3,
                             fontSize: '0.72rem',
                             color: 'var(--danger)',
-                            fontWeight: 600,
                           }}
                         >
-                          <span>🚨</span>
-                          <span>
-                            High-Priority Zone: {gisResult.nearest_critical_poi ? `Within ${gisResult.nearest_critical_poi.distance_m}m of ${gisResult.nearest_critical_poi.name} (${gisResult.nearest_critical_poi.type})` : 'Arterial Transport Corridor'}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                            <span>🚨</span>
+                            <span>
+                              High Risk Prone Area: {gisResult.nearest_critical_poi ? `Within ${gisResult.nearest_critical_poi.distance_m}m of ${gisResult.nearest_critical_poi.name} (${formatPOIType(gisResult.nearest_critical_poi.type)})` : 'Arterial Transport Corridor'}
+                            </span>
+                          </div>
+                          {gisResult.nearest_critical_poi?.rationale ? (
+                            <div style={{ fontSize: '0.67rem', opacity: 0.92, paddingLeft: 22, fontWeight: 500 }}>
+                              {gisResult.nearest_critical_poi.category === 'emergency' ? '🚑' : '🚸'} {gisResult.nearest_critical_poi.rationale}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.67rem', opacity: 0.92, paddingLeft: 22, fontWeight: 500 }}>
+                              ⚠️ Critical safety zone: ambulance delays cost lives or high child pedestrian density at peak hours
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
                   ) : (
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                      GIS boundary active (Vadavukode-Puthencruz / Ernakulam)
+                      GIS boundary active across all 14 Kerala districts
                     </div>
                   )}
                 </div>
@@ -1410,7 +1512,7 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
                 </div>
                 <div className="flex-between">
                   <div style={{ fontWeight: 700, color: 'var(--accent)' }}>
-                    📍 {gisResult?.local_body || 'Vadavukode-Puthencruz Grama Panchayat'}
+                    📍 {gisResult?.local_body || 'Local Body Jurisdiction'}
                   </div>
                   {gisResult?.ward && (
                     <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--info)' }}>
@@ -1423,13 +1525,20 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
                     🛣️ Snapped Road: {gisResult.road.road_name} · Maintained by {formatAgencyOwner(gisResult.road.agency_owner)}
                   </div>
                 )}
+                {(gisResult?.road?.asset_history || gisResult?.asset_history) &&
+                  (gisResult.road?.asset_history || gisResult.asset_history)!.total_reports > 0 && (
+                    <div style={{ fontSize: '0.71rem', color: '#B45309', marginTop: 3, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <span>🔄</span>
+                      <span>Asset Recurrence Signal: {(gisResult.road?.asset_history || gisResult.asset_history)?.summary}</span>
+                    </div>
+                  )}
                 {gisResult?.is_critical_zone && (
                   <div style={{ fontSize: '0.72rem', color: 'var(--danger)', marginTop: 2, fontWeight: 700 }}>
-                    🚨 High-Priority Critical Zone (Hospital / School proximity or arterial road)
+                    🚨 High Risk Prone Area ({gisResult.nearest_critical_poi ? `${gisResult.nearest_critical_poi.name} proximity` : 'Emergency, School, or Arterial corridor'})
                   </div>
                 )}
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {gisResult?.district ? `${gisResult.district} District · ` : 'Ernakulam District · '}
+                  {gisResult?.district ? `${gisResult.district} District · ` : ''}
                   Coords: {lat?.toFixed(5)}°N, {lng?.toFixed(5)}°E
                 </div>
               </div>

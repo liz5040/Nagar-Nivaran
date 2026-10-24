@@ -41,6 +41,32 @@ export interface GISWard {
   ward_name_ml?: string | null;
 }
 
+export interface RoadPastIssue {
+  id: string | number;
+  type: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'NONE' | string;
+  reported_date: string;
+  status: 'RESOLVED' | 'IN_PROGRESS' | 'REPORTED' | string;
+  repair_duration_days?: number | null;
+  resolved_date?: string | null;
+  contractor?: string;
+}
+
+export interface RoadAssetHistory {
+  road_segment_id: number;
+  road_name?: string;
+  total_reports: number;
+  resolved_count: number;
+  pending_count: number;
+  avg_repair_days: number;
+  timeframe_months: number;
+  recurrence_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CHRONIC' | string;
+  recurrence_score: number;
+  chronic_defect?: boolean;
+  summary: string;
+  past_issues?: RoadPastIssue[];
+}
+
 export interface GISRoadContext {
   road_segment_id?: number | null;
   road_name?: string | null;
@@ -51,12 +77,15 @@ export interface GISRoadContext {
   ref?: string | null;
   snapped_lat?: number | null;
   snapped_lon?: number | null;
+  asset_history?: RoadAssetHistory | null;
 }
 
 export interface GISCriticalPOI {
   name?: string | null;
   type?: string | null;
   distance_m?: number | null;
+  category?: 'emergency' | 'education_child_safety' | string | null;
+  rationale?: string | null;
 }
 
 export interface GISContextResult {
@@ -64,7 +93,18 @@ export interface GISContextResult {
   lon: number;
   road?: GISRoadContext | null;
   nearest_critical_poi?: GISCriticalPOI | null;
+  high_risk_area?: GISCriticalPOI | null;
+  asset_history?: RoadAssetHistory | null;
+  recurrence_signal?: {
+    level: string;
+    score: number;
+    prior_count: number;
+    resolved_count?: number;
+    avg_repair_days?: number;
+    summary?: string;
+  } | null;
   is_critical_zone: boolean;
+  is_high_risk_zone?: boolean;
 }
 
 export interface GISJurisdictionResult {
@@ -78,7 +118,10 @@ export interface GISJurisdictionResult {
   formatted_address?: string;
   road?: GISRoadContext | null;
   nearest_critical_poi?: GISCriticalPOI | null;
+  high_risk_area?: GISCriticalPOI | null;
+  asset_history?: RoadAssetHistory | null;
   is_critical_zone?: boolean;
+  is_high_risk_zone?: boolean;
 }
 
 export interface HotspotClusterProps {
