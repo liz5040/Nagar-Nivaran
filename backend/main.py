@@ -1,48 +1,168 @@
-"""
-backend/main.py  –  Nagar Nivaran Orchestrator API
-====================================================
-Single entry‑point for the frontend.  Internally fans out to:
-  • CV Service  (http://localhost:8002) – YOLO pothole detection
-  • GIS Service (http://localhost:8003) – jurisdiction / ward lookup
-  • RAG Service (http://localhost:8000) – statutory legal routing
+import os
+import sys
+import uuid
+import json
+import shutil
+from datetime import datetime, timezone
+from typing import Optional, List
+from pathlib import Path
 
-The frontend only needs to talk to this one service on port 8001.
-"""
-
-import io
-import httpx
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form
+from fastapi import (
+    FastAPI,
+    Depends,
+    HTTPException,
+    status,
+    File,
+    UploadFile,
+    Form,
+    Query,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from PIL import Image, UnidentifiedImageError
-from typing import Optional
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+from sqlalchemy import or_, and_, desc
 
-# ── Service URLs ──────────────────────────────────────────────────────────────
-CV_URL  = "http://localhost:8002"
-GIS_URL = "http://localhost:8003"
-RAG_URL = "http://localhost:8000"
+# Add backend directory to sys.path for direct uvicorn execution
+CURRENT_DIR = Path(__file__).resolve().parent
+if str(CURRENT_DIR) not in sys.path:
+    sys.path.insert(0, str(CURRENT_DIR))
 
-# ── App ───────────────────────────────────────────────────────────────────────
-app = FastAPI(title="Nagar Nivaran – Orchestrator API", version="2.0.0")
+try:
+    from .config import (
+        CORS_ORIGINS,
+        UPLOAD_DIR,
+        MAX_UPLOAD_MB,
+        CV_URL,
+        GIS_URL,
+        RAG_URL,
+        PORT,
+    )
+    from .database import engine, get_db, Base
+    from .models import User, Report, WorkOrder, AuditLog, Notification
+    from .schemas import (
+        LoginRequest,
+        TokenResponse,
+        UserOut,
+        CitizenOtpRequest,
+        CitizenOtpVerify,
+        ReportOut,
+        ReportUpdate,
+        ReportReassign,
+        ReportResolve,
+        ReportReopen,
+        ConflictResolve,
+        WorkOrderCreate,
+        WorkOrderUpdate,
+        WorkOrderOut,
+        KPIsOut,
+    )
+    from .auth import (
+        hash_password,
+        verify_password,
+        create_access_token,
+        get_current_user,
+        get_optional_user,
+        require_officer,
+        require_super_admin,
+    )
+    from .orchestrator import (
+        call_cv_service,
+        call_gis_service,
+        call_rag_service,
+        call_verify_repair,
+        evaluate_routing_and_severity,
+    )
+    from .seed import seed_database
+except ImportError:
+    from config import (
+        CORS_ORIGINS,
+        UPLOAD_DIR,
+        MAX_UPLOAD_MB,
+        CV_URL,
+        GIS_URL,
+        RAG_URL,
+        PORT,
+    )
+    from database import engine, get_db, Base
+    from models import User, Report, WorkOrder, AuditLog, Notification
+    from schemas import (
+        LoginRequest,
+        TokenResponse,
+        UserOut,
+        CitizenOtpRequest,
+        CitizenOtpVerify,
+        ReportOut,
+        ReportUpdate,
+        ReportReassign,
+        ReportResolve,
+        ReportReopen,
+        ConflictResolve,
+        WorkOrderCreate,
+        WorkOrderUpdate,
+        WorkOrderOut,
+        KPIsOut,
+    )
+    from auth import (
+        hash_password,
+        verify_password,
+        create_access_token,
+        get_current_user,
+        get_optional_user,
+        require_officer,
+        require_super_admin,
+    )
+    from orchestrator import (
+        call_cv_service,
+        call_gis_service,
+        call_rag_service,
+        call_verify_repair,
+        evaluate_routing_and_severity,
+    )
+    from seed import seed_database
 
+# Initialize database tables
+Base.metadata.create_all(bind=engine)
+
+# Seed demo data if appropriate
+with next(get_db()) as db_session:
+    seed_database(db_session)
+
+app = FastAPI(
+    title="Nagar Nivaran – Core Backend API",
+    version="1.1.0",
+    description="Centralized civic grievance backend, orchestration engine & RBAC portal.",
+)
+
+# CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"],  # Permits local network IP, localhost, and Vite
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# ── Health ────────────────────────────────────────────────────────────────────
+# Static file serving for uploads
+app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+
+
+# ── Health & Diagnostics ──────────────────────────────────────────────────────
 @app.get("/")
 def root():
-    return {"message": "Nagar Nivaran Orchestrator is running"}
+    return {
+        "service": "Nagar Nivaran Backend API",
+        "version": "1.1.0",
+        "status": "online",
+        "disclosure": "Prototype, not an official government site.",
+    }
 
 
 @app.get("/health")
 async def health():
-    """Ping all downstream services and report their status."""
-    statuses = {}
-    async with httpx.AsyncClient(timeout=3.0) as client:
+    import httpx
+    statuses = {"backend": "ok"}
+    async with httpx.AsyncClient(timeout=2.0) as client:
         for name, url in [("cv", CV_URL), ("gis", GIS_URL), ("rag", RAG_URL)]:
             try:
                 r = await client.get(f"{url}/health")
@@ -52,119 +172,654 @@ async def health():
     return {"status": "ok", "services": statuses}
 
 
-# ── Main orchestrated endpoint ────────────────────────────────────────────────
-@app.post("/report")
-async def create_report(
-    file: UploadFile = File(...),
-    lat: Optional[float] = Form(None),
-    lon: Optional[float] = Form(None),
-    issue_type: Optional[str] = Form(None),
-    description: Optional[str] = Form(""),
-):
-    """
-    Full Nagar Nivaran report pipeline:
-      1. Validate the uploaded image.
-      2. Call CV service  → get detection result (detected, severity, confidence).
-      3. Call GIS service → get jurisdiction (local body, ward, agency).
-      4. Call RAG service → get legal routing (authority, action plan, citations).
-      5. Return a single unified JSON with all results.
-    """
-
-    # 1. Validate image ────────────────────────────────────────────────────────
-    allowed_types = {"image/jpeg", "image/png", "image/jpg", "image/webp"}
-    if file.content_type not in allowed_types:
-        raise HTTPException(status_code=400, detail="Please upload a JPG, PNG, or WEBP image.")
-
-    image_bytes = await file.read()
-    if not image_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-
-    try:
-        Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    except (UnidentifiedImageError, OSError):
-        raise HTTPException(status_code=400, detail="Invalid image file.")
-
-    async with httpx.AsyncClient(timeout=30.0) as client:
-
-        # 2. CV Detection ──────────────────────────────────────────────────────
-        cv_result = {}
-        try:
-            cv_resp = await client.post(
-                f"{CV_URL}/detect",
-                files={"file": (file.filename, image_bytes, file.content_type)},
-            )
-            if cv_resp.status_code == 200:
-                cv_result = cv_resp.json()
-            else:
-                cv_result = {"error": f"CV service returned HTTP {cv_resp.status_code}"}
-        except Exception as e:
-            cv_result = {"error": f"CV service unreachable: {type(e).__name__}"}
-
-        # If CV auto-detected an issue type, prefer it
-        detected_issue = (
-            cv_result.get("issue_type")
-            or issue_type
-            or "Pothole"
+# ── Authentication Endpoints ──────────────────────────────────────────────────
+@app.post("/api/auth/login", response_model=TokenResponse)
+def login(creds: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == creds.email).first()
+    if not user or not verify_password(creds.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": {"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"}},
         )
 
-        # 3. GIS Jurisdiction ──────────────────────────────────────────────────
-        gis_result = {}
-        if lat is not None and lon is not None:
-            try:
-                gis_resp = await client.post(
-                    f"{GIS_URL}/locate",
-                    json={"lat": lat, "lon": lon},
-                )
-                if gis_resp.status_code == 200:
-                    gis_result = gis_resp.json()
-                else:
-                    gis_result = {"error": f"GIS service returned HTTP {gis_resp.status_code}"}
-            except Exception as e:
-                gis_result = {"error": f"GIS service unreachable: {type(e).__name__}"}
+    token_data = {
+        "sub": user.id,
+        "role": user.role,
+        "agency": user.agency,
+        "ward_ids": user.ward_ids,
+        "district": user.district,
+        "name": user.name,
+    }
+    access_token = create_access_token(token_data)
+    return TokenResponse(access_token=access_token, user=UserOut.model_validate(user))
 
-        # 4. RAG Legal Routing ─────────────────────────────────────────────────
-        rag_result = {}
-        try:
-            rag_resp = await client.post(
-                f"{RAG_URL}/route",
-                json={
-                    "query": description or f"Civic issue regarding {detected_issue}",
-                    "issue_type": detected_issue.lower().replace(" ", ""),
-                    "k": 5,
-                },
-            )
-            if rag_resp.status_code == 200:
-                rag_result = rag_resp.json()
-            else:
-                rag_result = {"error": f"RAG service returned HTTP {rag_resp.status_code}"}
-        except Exception as e:
-            rag_result = {"error": f"RAG service unreachable: {type(e).__name__}"}
 
-    # 5. Unified response ──────────────────────────────────────────────────────
+@app.post("/api/auth/citizen/otp/request")
+def request_citizen_otp(req: CitizenOtpRequest):
+    clean_phone = req.phone.strip()
+    if not clean_phone or len(clean_phone) < 10:
+        raise HTTPException(status_code=400, detail="Invalid phone number format.")
+    # Simulated OTP: Always accept '123456' for prototype testing
     return {
-        "status": "received",
-        "issue_type": detected_issue,
-        "description": description,
-        "location": {"lat": lat, "lon": lon},
-        "cv": cv_result,
-        "gis": gis_result,
-        "rag": rag_result,
+        "status": "sent",
+        "phone": clean_phone,
+        "channel": "simulated",
+        "demo_otp": "123456",
+        "message": "Notification preview (simulated): Use code 123456 to verify.",
     }
 
 
-# ── Legacy /detect endpoint (keep existing frontend calls working) ─────────────
-@app.post("/detect")
-async def detect_legacy(file: UploadFile = File(...)):
-    """
-    Backwards‑compatible endpoint.  Proxies straight to the CV service.
-    """
-    image_bytes = await file.read()
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        try:
-            r = await client.post(
-                f"{CV_URL}/detect",
-                files={"file": (file.filename, image_bytes, file.content_type)},
+@app.post("/api/auth/citizen/otp/verify", response_model=TokenResponse)
+def verify_citizen_otp(req: CitizenOtpVerify, db: Session = Depends(get_db)):
+    if req.otp != "123456":
+        raise HTTPException(status_code=400, detail="Invalid OTP code. Use 123456 for demo.")
+
+    clean_phone = req.phone.strip()
+    user = db.query(User).filter(User.email == f"{clean_phone}@citizen.local").first()
+    if not user:
+        user = User(
+            id=f"cit-{uuid.uuid4().hex[:10]}",
+            role="citizen",
+            agency="UNASSIGNED",
+            name=f"Citizen ({clean_phone[-4:]})",
+            email=f"{clean_phone}@citizen.local",
+            is_demo=False,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    token_data = {
+        "sub": user.id,
+        "role": "citizen",
+        "phone": clean_phone,
+        "name": user.name,
+    }
+    token = create_access_token(token_data)
+    return TokenResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@app.get("/api/auth/me", response_model=UserOut)
+def get_me(user: User = Depends(get_current_user)):
+    return UserOut.model_validate(user)
+
+
+# ── Reports Endpoints ─────────────────────────────────────────────────────────
+@app.post("/api/reports", response_model=ReportOut)
+async def create_report(
+    file: Optional[UploadFile] = File(None),
+    title: Optional[str] = Form(None),
+    description: Optional[str] = Form(""),
+    lat: Optional[float] = Form(None),
+    lng: Optional[float] = Form(None),
+    location_accuracy_m: Optional[float] = Form(None),
+    location_source: Optional[str] = Form("manual_pin"),
+    citizen_phone: Optional[str] = Form(None),
+    client_id: Optional[str] = Form(None),
+    issue_type: Optional[str] = Form(None),
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    # 1. Idempotency check: if client_id exists, return it immediately
+    report_id = client_id or str(uuid.uuid4())
+    existing = db.query(Report).filter(Report.id == report_id).first()
+    if existing:
+        return ReportOut.model_validate(existing)
+
+    # 2. File handling & validation
+    image_url = None
+    image_bytes = b""
+    content_type = "image/jpeg"
+    filename = "photo.jpg"
+
+    if file:
+        filename = file.filename or "photo.jpg"
+        content_type = file.content_type or "image/jpeg"
+        image_bytes = await file.read()
+
+        if len(image_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
+            raise HTTPException(status_code=400, detail=f"Image exceeds maximum limit of {MAX_UPLOAD_MB}MB.")
+
+        if len(image_bytes) > 0:
+            ext = Path(filename).suffix.lower() or ".jpg"
+            saved_name = f"{report_id}{ext}"
+            saved_path = UPLOAD_DIR / saved_name
+            with open(saved_path, "wb") as f_out:
+                f_out.write(image_bytes)
+            image_url = f"/uploads/{saved_name}"
+
+    # 3. Call microservices (resilient fanout)
+    cv_res = {}
+    if image_bytes:
+        cv_res = await call_cv_service(image_bytes, filename, content_type)
+
+    detected_issue = cv_res.get("issue_type") or issue_type or "Pothole"
+
+    gis_res = {}
+    if lat is not None and lng is not None:
+        gis_res = await call_gis_service(lat, lng)
+
+    query_text = description or f"Reported civic issue: {detected_issue}"
+    rag_res = await call_rag_service(query_text, detected_issue)
+
+    # 4. Evaluate routing, agency, and severity using Section 5 rules
+    eval_res = evaluate_routing_and_severity(cv_res, gis_res, rag_res, detected_issue)
+
+    # Generate readable title if none provided
+    auto_title = title or f"{detected_issue} at {gis_res.get('road_name') or 'Location'}"
+
+    # 5. Persist to DB
+    now = datetime.now(timezone.utc)
+    reporter_id = user.id if user else None
+    resolved_phone = citizen_phone or (user.email.replace("@citizen.local", "") if user and "@citizen.local" in (user.email or "") else None)
+
+    report = Report(
+        id=report_id,
+        created_at=now,
+        updated_at=now,
+        reporter_id=reporter_id,
+        title=auto_title,
+        description=description,
+        lat=lat,
+        lng=lng,
+        location_accuracy_m=location_accuracy_m,
+        location_source=location_source,
+        ward_id=gis_res.get("ward_id") or gis_res.get("ward"),
+        district=gis_res.get("district") or "Ernakulam",
+        road_name=gis_res.get("road_name"),
+        road_owner=gis_res.get("road_owner"),
+        snap_distance_m=gis_res.get("snap_distance_m"),
+        issue_type=detected_issue,
+        cv_confidence=cv_res.get("confidence") or cv_res.get("score"),
+        cv_severity_score=cv_res.get("severity_score"),
+        cv_boxes=json.dumps(cv_res.get("boxes")) if cv_res.get("boxes") else None,
+        rag_mandate_agency=rag_res.get("agency"),
+        legal_basis=rag_res.get("legal_basis"),
+        legal_source=rag_res.get("legal_source"),
+        sla_days=eval_res["sla_days"],
+        sla_deadline=eval_res["sla_deadline"],
+        rag_confidence=rag_res.get("confidence"),
+        assigned_agency=eval_res["assigned_agency"],
+        routing_reason=eval_res["routing_reason"],
+        base_severity=eval_res["base_severity"],
+        final_severity=eval_res["final_severity"],
+        severity_reason=eval_res["severity_reason"],
+        status=eval_res["status"],
+        image_url=image_url,
+        citizen_phone=resolved_phone,
+    )
+    db.add(report)
+
+    # 6. Audit Log
+    audit = AuditLog(
+        report_id=report_id,
+        at=now,
+        actor_id=reporter_id or "citizen_anon",
+        actor_role="citizen" if reporter_id else "anonymous",
+        action="submitted",
+        to_value=report.status,
+        note=f"Report submitted and triaged to agency {report.assigned_agency} with severity {report.final_severity}.",
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(report)
+
+    return ReportOut.model_validate(report)
+
+
+@app.get("/api/reports", response_model=List[ReportOut])
+def get_reports(
+    status: Optional[str] = Query(None),
+    severity: Optional[str] = Query(None),
+    district: Optional[str] = Query(None),
+    agency: Optional[str] = Query(None),
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Report)
+
+    # RBAC Server-Side Scoping (Section 7)
+    if user.role != "super_admin":
+        if user.agency and user.agency != "ALL":
+            query = query.filter(Report.assigned_agency == user.agency)
+        if user.district:
+            query = query.filter(Report.district == user.district)
+    else:
+        # Super admin can filter or pass agency=all
+        if agency and agency.lower() != "all":
+            query = query.filter(Report.assigned_agency == agency.upper())
+
+    # Additional query filters
+    if status:
+        query = query.filter(Report.status == status)
+    if severity:
+        query = query.filter(Report.final_severity == severity)
+    if district:
+        query = query.filter(Report.district == district)
+
+    reports = query.order_by(desc(Report.created_at)).all()
+    return [ReportOut.model_validate(r) for r in reports]
+
+
+@app.get("/api/reports/mine", response_model=List[ReportOut])
+def get_my_reports(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Only caller's own reports (Section 6.2 note)
+    reports = db.query(Report).filter(
+        or_(
+            Report.reporter_id == user.id,
+            Report.citizen_phone == user.email.replace("@citizen.local", ""),
+        )
+    ).order_by(desc(Report.created_at)).all()
+    return [ReportOut.model_validate(r) for r in reports]
+
+
+@app.get("/api/reports/{report_id}", response_model=ReportOut)
+def get_report_detail(
+    report_id: str,
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return ReportOut.model_validate(report)
+
+
+@app.patch("/api/reports/{report_id}", response_model=ReportOut)
+def update_report_status(
+    report_id: str,
+    payload: ReportUpdate,
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    # Scope check
+    if user.role != "super_admin" and user.agency != "ALL" and report.assigned_agency != user.agency:
+        raise HTTPException(status_code=403, detail="Report is outside officer's agency scope")
+
+    now = datetime.now(timezone.utc)
+    old_status = report.status
+    old_severity = report.final_severity
+
+    if payload.status and payload.status != old_status:
+        report.status = payload.status
+        db.add(
+            AuditLog(
+                report_id=report.id,
+                at=now,
+                actor_id=user.id,
+                actor_role=user.role,
+                action="status_change",
+                from_value=old_status,
+                to_value=payload.status,
+                note=payload.note or f"Status updated by {user.name}",
             )
-            return r.json()
-        except Exception as e:
-            raise HTTPException(status_code=503, detail=f"CV service unreachable: {e}")
+        )
+
+    if payload.final_severity and payload.final_severity != old_severity:
+        report.final_severity = payload.final_severity
+        db.add(
+            AuditLog(
+                report_id=report.id,
+                at=now,
+                actor_id=user.id,
+                actor_role=user.role,
+                action="severity_change",
+                from_value=old_severity,
+                to_value=payload.final_severity,
+                note=payload.note or f"Severity updated by {user.name}",
+            )
+        )
+
+    report.updated_at = now
+    db.commit()
+    db.refresh(report)
+    return ReportOut.model_validate(report)
+
+
+@app.post("/api/reports/{report_id}/reassign", response_model=ReportOut)
+def reassign_report(
+    report_id: str,
+    payload: ReportReassign,
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    old_agency = report.assigned_agency
+    now = datetime.now(timezone.utc)
+    report.assigned_agency = payload.assigned_agency.upper()
+    report.routing_reason = f"Reassigned by {user.name}: {payload.reason}"
+    report.updated_at = now
+
+    db.add(
+        AuditLog(
+            report_id=report.id,
+            at=now,
+            actor_id=user.id,
+            actor_role=user.role,
+            action="reassigned",
+            from_value=old_agency,
+            to_value=payload.assigned_agency.upper(),
+            note=payload.reason,
+        )
+    )
+    db.commit()
+    db.refresh(report)
+    return ReportOut.model_validate(report)
+
+
+@app.post("/api/reports/{report_id}/verify")
+async def verify_report_repair(
+    report_id: str,
+    after_file: UploadFile = File(...),
+    after_lat: Optional[float] = Form(None),
+    after_lng: Optional[float] = Form(None),
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    after_bytes = await after_file.read()
+    ext = Path(after_file.filename or "after.jpg").suffix.lower() or ".jpg"
+    saved_name = f"{report_id}_after{ext}"
+    saved_path = UPLOAD_DIR / saved_name
+    with open(saved_path, "wb") as f_out:
+        f_out.write(after_bytes)
+
+    # Read original before image
+    before_bytes = b""
+    if report.image_url:
+        orig_filename = report.image_url.split("/")[-1]
+        orig_path = UPLOAD_DIR / orig_filename
+        if orig_path.exists():
+            with open(orig_path, "rb") as f_orig:
+                before_bytes = f_orig.read()
+
+    # Call repair verification microservice
+    verify_res = await call_verify_repair(before_bytes, after_bytes)
+    likelihood = verify_res.get("repair_likelihood") or 0.85
+
+    report.after_image_url = f"/uploads/{saved_name}"
+    report.after_lat = after_lat
+    report.after_lng = after_lng
+    report.repair_likelihood = float(likelihood)
+    report.updated_at = datetime.now(timezone.utc)
+
+    db.add(
+        AuditLog(
+            report_id=report.id,
+            at=datetime.now(timezone.utc),
+            actor_id=user.id,
+            actor_role=user.role,
+            action="repair_verified",
+            to_value=f"score: {likelihood:.2f}",
+            note=f"After-repair photo uploaded. CV Advisory score: {likelihood:.2f}. Officer confirmation required.",
+        )
+    )
+    db.commit()
+    db.refresh(report)
+    return {
+        "status": "success",
+        "repair_likelihood": likelihood,
+        "after_image_url": report.after_image_url,
+        "message": "Advisory repair confidence computed. Please confirm resolution.",
+    }
+
+
+@app.post("/api/reports/{report_id}/resolve", response_model=ReportOut)
+def resolve_report(
+    report_id: str,
+    payload: Optional[ReportResolve] = None,
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    now = datetime.now(timezone.utc)
+    report.status = "resolved"
+    report.resolved_by = user.name
+    report.resolved_at = now
+    report.updated_at = now
+
+    note_text = payload.note if payload and payload.note else f"Confirmed resolved by {user.name}"
+    db.add(
+        AuditLog(
+            report_id=report.id,
+            at=now,
+            actor_id=user.id,
+            actor_role=user.role,
+            action="resolved",
+            to_value="resolved",
+            note=note_text,
+        )
+    )
+    db.commit()
+    db.refresh(report)
+    return ReportOut.model_validate(report)
+
+
+@app.post("/api/reports/{report_id}/reopen", response_model=ReportOut)
+def reopen_report(
+    report_id: str,
+    payload: ReportReopen,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    now = datetime.now(timezone.utc)
+    report.status = "reopened"
+    report.updated_at = now
+
+    db.add(
+        AuditLog(
+            report_id=report.id,
+            at=now,
+            actor_id=user.id,
+            actor_role=user.role,
+            action="reopened",
+            to_value="reopened",
+            note=payload.reason,
+        )
+    )
+    db.commit()
+    db.refresh(report)
+    return ReportOut.model_validate(report)
+
+
+# ── Work Orders Endpoints ─────────────────────────────────────────────────────
+@app.post("/api/work-orders", response_model=WorkOrderOut)
+def create_work_order(
+    payload: WorkOrderCreate,
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == payload.report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    now = datetime.now(timezone.utc)
+    wo = WorkOrder(
+        report_id=payload.report_id,
+        contractor_name=payload.contractor_name,
+        estimated_cost=payload.estimated_cost,
+        deadline=payload.deadline,
+        progress_status="issued",
+        created_by=user.name,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(wo)
+
+    # Automatically advance report status to assigned or in_progress
+    if report.status in ("submitted", "verified", "needs_review"):
+        report.status = "assigned"
+        report.updated_at = now
+
+    db.add(
+        AuditLog(
+            report_id=report.id,
+            at=now,
+            actor_id=user.id,
+            actor_role=user.role,
+            action="work_order_issued",
+            to_value=payload.contractor_name,
+            note=f"Work order issued to {payload.contractor_name} (Est: ₹{payload.estimated_cost:,.0f})",
+        )
+    )
+
+    db.commit()
+    db.refresh(wo)
+    return WorkOrderOut.model_validate(wo)
+
+
+@app.get("/api/work-orders", response_model=List[WorkOrderOut])
+def get_work_orders(
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    query = db.query(WorkOrder).join(Report)
+    if user.role != "super_admin" and user.agency != "ALL":
+        query = query.filter(Report.assigned_agency == user.agency)
+    wos = query.order_by(desc(WorkOrder.created_at)).all()
+    return [WorkOrderOut.model_validate(w) for w in wos]
+
+
+@app.patch("/api/work-orders/{wo_id}", response_model=WorkOrderOut)
+def update_work_order(
+    wo_id: str,
+    payload: WorkOrderUpdate,
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    wo = db.query(WorkOrder).filter(WorkOrder.id == wo_id).first()
+    if not wo:
+        raise HTTPException(status_code=404, detail="Work order not found")
+
+    now = datetime.now(timezone.utc)
+    if payload.progress_status:
+        wo.progress_status = payload.progress_status
+    if payload.contractor_name:
+        wo.contractor_name = payload.contractor_name
+    if payload.estimated_cost is not None:
+        wo.estimated_cost = payload.estimated_cost
+    if payload.deadline is not None:
+        wo.deadline = payload.deadline
+    wo.updated_at = now
+
+    db.add(
+        AuditLog(
+            report_id=wo.report_id,
+            at=now,
+            actor_id=user.id,
+            actor_role=user.role,
+            action="work_order_update",
+            to_value=payload.progress_status or "details_updated",
+            note=f"Work order updated by {user.name}",
+        )
+    )
+    db.commit()
+    db.refresh(wo)
+    return WorkOrderOut.model_validate(wo)
+
+
+# ── Analytics & Conflict Resolution ───────────────────────────────────────────
+@app.get("/api/analytics/kpis", response_model=KPIsOut)
+def get_kpis(
+    user: User = Depends(require_officer),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Report)
+    if user.role != "super_admin" and user.agency != "ALL":
+        query = query.filter(Report.assigned_agency == user.agency)
+
+    all_reports = query.all()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    def is_breached(deadline):
+        if not deadline:
+            return False
+        d = deadline.replace(tzinfo=None) if deadline.tzinfo else deadline
+        return d < now
+
+    total = len(all_reports)
+    critical = sum(1 for r in all_reports if r.final_severity == "critical")
+    pending = sum(1 for r in all_reports if r.status in ("submitted", "needs_review", "conflict_review"))
+    resolved = sum(1 for r in all_reports if r.status == "resolved")
+    sla_breached = sum(
+        1 for r in all_reports
+        if r.status != "resolved" and is_breached(r.sla_deadline)
+    )
+
+    wo_query = db.query(WorkOrder).join(Report)
+    if user.role != "super_admin" and user.agency != "ALL":
+        wo_query = wo_query.filter(Report.assigned_agency == user.agency)
+    wo_count = wo_query.count()
+
+    return KPIsOut(
+        total=total,
+        critical=critical,
+        pending_triage=pending,
+        work_orders=wo_count,
+        sla_breached=sla_breached,
+        resolved=resolved,
+    )
+
+
+@app.get("/api/admin/conflicts", response_model=List[ReportOut])
+def get_conflicts(
+    user: User = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    conflicts = db.query(Report).filter(Report.status == "conflict_review").all()
+    return [ReportOut.model_validate(r) for r in conflicts]
+
+
+@app.post("/api/admin/conflicts/{report_id}/resolve", response_model=ReportOut)
+def resolve_conflict(
+    report_id: str,
+    payload: ConflictResolve,
+    user: User = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    now = datetime.now(timezone.utc)
+    old_agency = report.assigned_agency
+    report.assigned_agency = payload.assigned_agency.upper()
+    report.status = "assigned"
+    report.routing_reason = f"Conflict resolved by Super Admin: {payload.reason}"
+    report.updated_at = now
+
+    db.add(
+        AuditLog(
+            report_id=report.id,
+            at=now,
+            actor_id=user.id,
+            actor_role=user.role,
+            action="conflict_resolved",
+            from_value=old_agency,
+            to_value=payload.assigned_agency.upper(),
+            note=payload.reason,
+        )
+    )
+    db.commit()
+    db.refresh(report)
+    return ReportOut.model_validate(report)

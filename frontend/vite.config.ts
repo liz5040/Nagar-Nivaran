@@ -42,15 +42,19 @@ export default defineConfig({
     })
   ],
   server: {
+    host: true,
     port: 5173,
     strictPort: true,
     proxy: {
+      '/api': 'http://localhost:8080',
+      '/uploads': 'http://localhost:8080',
       '/locate': 'http://localhost:8003',
       '/snap-road': 'http://localhost:8003',
       '/context': 'http://localhost:8003',
       '/match': 'http://localhost:8003',
       '/hotspots': 'http://localhost:8003',
       '/detect': 'http://localhost:8001',
+      '/verify-repair': 'http://localhost:8001',
       '/route': 'http://localhost:8000',
     }
   }

@@ -23,12 +23,17 @@ Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\cv-serv
 Start-Sleep -Seconds 1
 
 # 3. RAG Service  (http://localhost:8000)
-Write-Host "[3/4] Starting RAG Service on port 8000..." -ForegroundColor Green
+Write-Host "[3/5] Starting RAG Service on port 8000..." -ForegroundColor Green
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\rag-service'; & '$python' -m uvicorn app.main:app --port 8000 --reload"
 Start-Sleep -Seconds 1
 
-# 4. Frontend  (http://localhost:5173)
-Write-Host "[4/4] Starting Frontend on port 5173..." -ForegroundColor Green
+# 4. Core Backend API  (http://localhost:8080)
+Write-Host "[4/5] Starting Core Backend API on port 8080..." -ForegroundColor Green
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\backend'; & '$python' -m uvicorn main:app --port 8080 --reload"
+Start-Sleep -Seconds 1
+
+# 5. Frontend  (http://localhost:5173)
+Write-Host "[5/5] Starting Frontend on port 5173..." -ForegroundColor Green
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\frontend'; npm run dev"
 Start-Sleep -Seconds 2
 
@@ -40,6 +45,7 @@ Write-Host "==========================================================" -Foregro
 Write-Host "  All services launched successfully!" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "  Web Application -> http://localhost:5173" -ForegroundColor Yellow
+Write-Host "  Backend API     -> http://localhost:8080" -ForegroundColor Green
 Write-Host "  GIS Service     -> http://localhost:8003" -ForegroundColor DarkGray
 Write-Host "  CV Service      -> http://localhost:8001" -ForegroundColor DarkGray
 Write-Host "  RAG Service     -> http://localhost:8000" -ForegroundColor DarkGray

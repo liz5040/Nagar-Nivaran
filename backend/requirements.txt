@@ -1,6 +1,10 @@
 fastapi
 uvicorn
-ultralytics
 pillow
 python-multipart
 httpx
+sqlalchemy
+pyjwt
+bcrypt
+pydantic
+python-dotenv

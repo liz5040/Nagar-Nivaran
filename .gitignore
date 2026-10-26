@@ -14,3 +14,11 @@ venv/
 frontend/dist/
 .DS_Store
 Thumbs.db
+
+# Database and local uploads
+*.db
+*.sqlite3
+uploads/
+backend/uploads/
+.env
+backend/.env
