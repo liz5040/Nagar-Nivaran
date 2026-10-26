@@ -450,6 +450,14 @@ def find_ward(lat: float, lon: float, lb_id: Optional[int]):
 # Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
 
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "gis-service"}
+
+@app.get("/")
+def root():
+    return {"message": "Nagar Nivaran GIS Service is running"}
+
 @app.post("/locate")
 def locate(req: LocateRequest):
     lb = find_local_body(req.lat, req.lon)
