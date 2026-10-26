@@ -1,5 +1,6 @@
 import type { ReportSchema } from '../types/report';
 import { sendSmsNotification } from './notificationService';
+import { submitReportToBackend } from './apiService';
 
 const QUEUE_KEY = 'nagar-nivaran:report-queue';
 const ALL_REPORTS_KEY = 'nagar-nivaran:all-reports';
@@ -151,30 +152,16 @@ export async function syncQueuedReports(
         if (submitFn) {
           await submitFn(report);
         } else {
-          const res = await fetch('http://localhost:8003/test/add-report', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              issue_type: report.issueType,
-              lat: report.location.latitude,
-              lon: report.location.longitude,
-              road_segment_id: report.gisJurisdiction?.road?.road_segment_id,
-              road_name: report.gisJurisdiction?.road?.road_name,
-              status: report.stage || 'REPORTED',
-              stage: report.stage || 'REPORTED',
-              description: report.description,
-            }),
-            signal: AbortSignal.timeout(6000),
-          });
-          if (!res.ok) throw new Error('Sync endpoint failed');
+          // Use the centralized backend API (port 8080, via Vite proxy /api)
+          await submitReportToBackend(report);
         }
         updateReportStatus(report.id, 'synced');
         // Remove from pending queue once synced
         const remaining = readStorage<ReportSchema>(QUEUE_KEY).filter((r) => r.id !== report.id);
         writeStorage(QUEUE_KEY, remaining);
       } catch (err) {
-        console.warn('Sync attempt deferred:', err);
-        // If server is not responding, leave queued for retry
+        console.warn('Sync attempt deferred (backend offline or error):', err);
+        // Leave as queued so next online event triggers retry
         updateReportStatus(report.id, 'queued');
       }
     }

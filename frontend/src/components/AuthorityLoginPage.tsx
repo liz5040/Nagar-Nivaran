@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { DEMO_OFFICERS, type OfficerUser } from '../types/officer';
-import { loginOfficerByCredentials, loginAsDemoOfficer } from '../lib/authService';
+import { loginOfficerByCredentials, loginAsDemoOfficer, setCurrentOfficer } from '../lib/authService';
+import { officerLogin } from '../lib/apiService';
 import type { View } from '../App';
 
 interface AuthorityLoginPageProps {
@@ -13,9 +14,36 @@ export default function AuthorityLoginPage({ setView, onLoginSuccess }: Authorit
   const [password, setPassword] = useState('demo123');
   const [error, setError] = useState<string | null>(null);
 
-  const handleManualLogin = (e: FormEvent) => {
+  const handleManualLogin = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    // Try backend JWT auth first
+    try {
+      const resp = await officerLogin(email, password);
+      localStorage.setItem('nagar-nivaran:officer-token', resp.access_token);
+      // Map backend user to local OfficerUser shape
+      const agencyDept = (resp.user.agency || 'LSGD') as any;
+      const officer: OfficerUser = {
+        id: resp.user.id,
+        name: resp.user.name,
+        role: 'ae_lsgd',
+        designation: `Officer - ${agencyDept}`,
+        department: agencyDept,
+        departmentName: `${agencyDept} Department`,
+        localBody: 'Municipal Corporation',
+        district: resp.user.district || 'Ernakulam',
+        email: resp.user.email || email,
+        avatarColor: '#1565C0',
+        jurisdictionScope: `${agencyDept} jurisdiction`,
+      };
+      setCurrentOfficer(officer);
+      onLoginSuccess(officer);
+      setView('authority-dashboard');
+      return;
+    } catch {
+      // Backend offline or wrong credentials — fall through to local demo
+    }
 
     const result = loginOfficerByCredentials(email, password);
     if (result.success && result.officer) {

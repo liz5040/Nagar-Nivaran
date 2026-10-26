@@ -48,6 +48,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8080',
       '/uploads': 'http://localhost:8080',
+      '/health': 'http://localhost:8080',
       '/locate': 'http://localhost:8003',
       '/snap-road': 'http://localhost:8003',
       '/context': 'http://localhost:8003',

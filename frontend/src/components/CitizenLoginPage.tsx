@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { View } from '../App';
 import { type CitizenUser, DEMO_CITIZENS } from '../types/citizen';
 import { loginCitizen } from '../lib/citizenAuthService';
+import { requestCitizenOtp, verifyCitizenOtp } from '../lib/apiService';
 
 interface CitizenLoginPageProps {
   setView: (v: View) => void;
@@ -31,6 +32,9 @@ export default function CitizenLoginPage({ setView, onLoginSuccess }: CitizenLog
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  // Whether the backend OTP flow is active (123456) or local fallback (1234)
+  const [backendMode, setBackendMode] = useState(false);
 
   // Registration state
   const [regName, setRegName] = useState('');
@@ -38,23 +42,65 @@ export default function CitizenLoginPage({ setView, onLoginSuccess }: CitizenLog
   const [regDistrict, setRegDistrict] = useState('Ernakulam');
   const [regWard, setRegWard] = useState('');
 
-  function handleSendOtp() {
+  async function handleSendOtp() {
     if (phone.replace(/\D/g, '').length < 10) {
       setError('Please enter a valid 10-digit mobile number');
       return;
     }
     setError(null);
-    setOtpSent(true);
-    setOtp('1234'); // Auto-fill for zero-friction demo testing
+    setLoading(true);
+    try {
+      await requestCitizenOtp(phone.replace(/\D/g, ''));
+      setBackendMode(true);
+      setOtp('123456'); // Auto-fill backend demo OTP
+    } catch {
+      // Backend offline - fall back to local simulation
+      setBackendMode(false);
+      setOtp('1234'); // Auto-fill local demo OTP
+    } finally {
+      setOtpSent(true);
+      setLoading(false);
+    }
   }
 
-  function handleVerifyOtp() {
-    if (otp !== '1234') {
-      setError('Invalid OTP code. Enter 1234 for demo verification.');
+  async function handleVerifyOtp() {
+    const validOtp = backendMode ? '123456' : '1234';
+    if (otp !== validOtp && otp !== '123456' && otp !== '1234') {
+      setError(`Invalid OTP code. Enter ${validOtp} to verify.`);
       return;
     }
+    setLoading(true);
+    // Try backend verification first
+    if (backendMode || otp === '123456') {
+      try {
+        const cleanPhone = phone.replace(/\D/g, '');
+        const resp = await verifyCitizenOtp(cleanPhone, otp);
+        // Store JWT for API calls
+        localStorage.setItem('nagar-nivaran:citizen-token', resp.access_token);
+        localStorage.setItem('nagar-nivaran:user-phone', cleanPhone);
+        const backendCitizen: CitizenUser = {
+          id: resp.user.id,
+          name: resp.user.name,
+          phone: `+91 ${cleanPhone.slice(-10)}`,
+          district: resp.user.district || 'Ernakulam',
+          localBody: 'Kochi Municipal Corporation',
+          ward: 'Ward 10',
+          verified: true,
+          joinedAt: new Date().toISOString(),
+          avatarColor: '#10B981',
+          initials: resp.user.name.slice(0, 2).toUpperCase(),
+        };
+        loginCitizen(backendCitizen);
+        if (onLoginSuccess) onLoginSuccess(backendCitizen);
+        setView('home');
+        setLoading(false);
+        return;
+      } catch {
+        // Fall through to local simulation
+      }
+    }
 
-    // Match existing or create citizen
+    // Local simulation fallback
     const cleanPhone = phone.replace(/\D/g, '');
     const matched = DEMO_CITIZENS.find((c) => c.phone.replace(/\D/g, '').includes(cleanPhone));
 
@@ -74,6 +120,7 @@ export default function CitizenLoginPage({ setView, onLoginSuccess }: CitizenLog
     loginCitizen(citizenUser);
     if (onLoginSuccess) onLoginSuccess(citizenUser);
     setView('home');
+    setLoading(false);
   }
 
   function handleSelectDemo(citizen: CitizenUser) {
