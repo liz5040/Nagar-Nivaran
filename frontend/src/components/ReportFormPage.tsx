@@ -94,7 +94,11 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
   const [cvLoading, setCvLoading]   = useState(false);
   const [cvResult, setCvResult]     = useState<CVAnalysisResult | null>(null);
   const [cvError, setCvError]       = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef              = useRef<HTMLInputElement>(null);
+  const galleryInputRef             = useRef<HTMLInputElement>(null);
+  const videoRef                    = useRef<HTMLVideoElement>(null);
+  const [showLiveCamera, setShowLiveCamera] = useState(false);
+  const [cameraStream, setCameraStream]     = useState<MediaStream | null>(null);
 
   /* GIS State (Port 8003) */
   const [gisLoading, setGisLoading] = useState(false);
@@ -231,6 +235,66 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
     }
   }, [issueType, description]);
 
+  /* ── Handle Camera & Gallery Inputs ── */
+  useEffect(() => {
+    if (showLiveCamera && cameraStream && videoRef.current) {
+      videoRef.current.srcObject = cameraStream;
+      videoRef.current.play().catch((err) => console.warn('Video play warning:', err));
+    }
+  }, [showLiveCamera, cameraStream]);
+
+  const openCamera = async () => {
+    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    if (isMobile) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        setCameraStream(stream);
+        setShowLiveCamera(true);
+      } else {
+        cameraInputRef.current?.click();
+      }
+    } catch (err) {
+      console.warn('Webcam stream unavailable, opening camera file input:', err);
+      cameraInputRef.current?.click();
+    }
+  };
+
+  const stopLiveCamera = () => {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((track) => track.stop());
+      setCameraStream(null);
+    }
+    setShowLiveCamera(false);
+  };
+
+  const captureLiveSnapshot = () => {
+    if (!videoRef.current) return;
+    const video = videoRef.current;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 720;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(async (blob) => {
+        if (blob) {
+          const file = new File([blob], `live_photo_${Date.now()}.jpg`, { type: 'image/jpeg' });
+          setPhoto(file);
+          setPhotoURL(URL.createObjectURL(file));
+          stopLiveCamera();
+          await analyzePhotoWithCV(file);
+        }
+      }, 'image/jpeg', 0.85);
+    }
+  };
+
   /* ── Handle Photo Upload → Run CV Analysis ── */
   async function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -239,6 +303,8 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
     setPhoto(file);
     setPhotoURL(URL.createObjectURL(file));
     await analyzePhotoWithCV(file);
+    // Reset input value so same photo can be re-selected if desired
+    e.target.value = '';
   }
 
   async function analyzePhotoWithCV(fileToAnalyze?: File | null) {
@@ -561,70 +627,296 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
               📸 Issue Photo (AI Defect Scan)
             </div>
 
-            <div
-              className={`photo-upload-zone ${photoURL ? 'has-image' : ''}`}
-              style={{
-                border: '2px dashed var(--border)',
-                borderRadius: 'var(--radius)',
-                padding: photoURL ? 8 : 32,
-                textAlign: 'center',
-                cursor: 'pointer',
-                background: 'var(--bg-input)',
-                minHeight: photoURL ? 'auto' : 180,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              onClick={() => fileRef.current?.click()}
-            >
-              {photoURL ? (
-                <div style={{ position: 'relative', width: '100%', maxHeight: 320, overflow: 'hidden', borderRadius: 'var(--radius-sm)' }}>
-                  <img
-                    src={photoURL}
-                    alt="Preview"
-                    style={{ width: '100%', maxHeight: 320, objectFit: 'contain', display: 'block' }}
-                  />
-                </div>
-              ) : (
-                <>
-                  <div style={{ fontSize: '2.5rem', marginBottom: 8 }}>📷</div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>
-                    Tap to Capture or Upload Photo
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Camera / JPG, PNG, WEBP · AI will analyze the photo automatically
-                  </div>
-                </>
-              )}
-            </div>
-
+            {/* Hidden native inputs */}
             <input
-              ref={fileRef}
+              ref={cameraInputRef}
               type="file"
               accept="image/*"
               capture="environment"
               style={{ display: 'none' }}
               onChange={handlePhotoChange}
             />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={handlePhotoChange}
+            />
 
-            {photoURL && (
-              <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => fileRef.current?.click()}
+            {/* Live Camera Viewfinder Modal */}
+            {showLiveCamera && (
+              <div
+                style={{
+                  position: 'fixed',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  backgroundColor: 'rgba(0, 0, 0, 0.92)',
+                  zIndex: 9999,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 20,
+                }}
+              >
+                <div style={{ maxWidth: 640, width: '100%', position: 'relative', textAlign: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, color: '#fff' }}>
+                    <div style={{ fontWeight: 700, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span>📸</span>
+                      <span>Capture Road Defect</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={stopLiveCamera}
+                      style={{
+                        background: 'rgba(255,255,255,0.2)',
+                        border: 'none',
+                        color: '#fff',
+                        borderRadius: '50%',
+                        width: 36,
+                        height: 36,
+                        cursor: 'pointer',
+                        fontSize: '1.1rem',
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      position: 'relative',
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      backgroundColor: '#000',
+                      border: '2px solid rgba(255,255,255,0.2)',
+                      maxHeight: '65vh',
+                    }}
+                  >
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 12,
+                        left: 12,
+                        background: 'rgba(0,0,0,0.6)',
+                        color: '#4ade80',
+                        padding: '4px 8px',
+                        borderRadius: 4,
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      ● LIVE CAMERA ACTIVE
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 20, display: 'flex', justifyContent: 'center', gap: 16 }}>
+                    <button
+                      type="button"
+                      onClick={captureLiveSnapshot}
+                      style={{
+                        background: '#2563eb',
+                        color: '#fff',
+                        border: 'none',
+                        padding: '12px 28px',
+                        borderRadius: 30,
+                        fontWeight: 700,
+                        fontSize: '1rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        boxShadow: '0 4px 14px rgba(37,99,235,0.4)',
+                      }}
+                    >
+                      <span>📸</span>
+                      <span>Capture Photo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopLiveCamera}
+                      style={{
+                        background: 'rgba(255,255,255,0.15)',
+                        color: '#fff',
+                        border: 'none',
+                        padding: '12px 20px',
+                        borderRadius: 30,
+                        fontWeight: 600,
+                        fontSize: '0.9rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Photo Preview Zone or Options Selector */}
+            {photoURL ? (
+              <div>
+                <div
+                  style={{
+                    position: 'relative',
+                    width: '100%',
+                    maxHeight: 340,
+                    overflow: 'hidden',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                    background: '#000',
+                  }}
                 >
-                  🔄 Change Photo
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => analyzePhotoWithCV(photo)}
-                  disabled={cvLoading}
+                  <img
+                    src={photoURL}
+                    alt="Preview"
+                    style={{ width: '100%', maxHeight: 340, objectFit: 'contain', display: 'block' }}
+                  />
+                </div>
+
+                <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={openCamera}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <span>📸</span>
+                    <span>Retake Photo</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => galleryInputRef.current?.click()}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <span>🖼️</span>
+                    <span>Choose from Gallery</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ color: 'var(--danger)' }}
+                    onClick={() => {
+                      setPhoto(null);
+                      setPhotoURL('');
+                      setCvResult(null);
+                      setCvError(null);
+                    }}
+                  >
+                    🗑️ Remove
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => analyzePhotoWithCV(photo)}
+                    disabled={cvLoading}
+                  >
+                    {cvLoading ? 'Scanning…' : '🤖 Run AI Verification'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                {/* Visual Dropzone */}
+                <div
+                  className="photo-upload-zone"
+                  style={{
+                    border: '2px dashed var(--border)',
+                    borderRadius: 'var(--radius)',
+                    padding: '24px 16px',
+                    textAlign: 'center',
+                    background: 'var(--bg-input)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 14,
+                  }}
                 >
-                  {cvLoading ? 'Scanning…' : '🤖 Run AI Verification'}
-                </button>
+                  <div style={{ fontSize: '2.4rem', marginBottom: 6 }}>📷</div>
+                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.98rem' }}>
+                    Add Issue Photo for AI Analysis
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 4, maxWidth: 360 }}>
+                    Take a fresh photo of the road damage with your camera or select an existing picture from your phone/computer gallery.
+                  </div>
+                </div>
+
+                {/* 2-Option Selector Buttons */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={openCamera}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      padding: '16px 14px',
+                      borderRadius: 'var(--radius)',
+                      background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                      color: '#ffffff',
+                      border: 'none',
+                      cursor: 'pointer',
+                      boxShadow: '0 3px 10px rgba(37,99,235,0.28)',
+                      transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.transform = 'translateY(-1px)')}
+                    onMouseLeave={(e) => (e.currentTarget.style.transform = 'translateY(0)')}
+                  >
+                    <div style={{ fontSize: '1.6rem' }}>📸</div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Take Photo (Camera)</div>
+                    <div style={{ fontSize: '0.72rem', opacity: 0.88 }}>Use device camera</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => galleryInputRef.current?.click()}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      padding: '16px 14px',
+                      borderRadius: 'var(--radius)',
+                      background: 'var(--bg-card)',
+                      color: 'var(--text-primary)',
+                      border: '1.5px solid var(--border)',
+                      cursor: 'pointer',
+                      transition: 'transform 0.15s ease, border-color 0.15s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.transform = 'translateY(-1px)';
+                      e.currentTarget.style.borderColor = 'var(--primary)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.transform = 'translateY(0)';
+                      e.currentTarget.style.borderColor = 'var(--border)';
+                    }}
+                  >
+                    <div style={{ fontSize: '1.6rem' }}>🖼️</div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Upload from Gallery</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Choose photo or file</div>
+                  </button>
+                </div>
               </div>
             )}
 

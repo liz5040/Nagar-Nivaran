@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { View } from '../App';
-import { getAllReports, saveReport, syncQueuedReports } from '../lib/offlineQueue';
+import { getAllReports, syncQueuedReports } from '../lib/offlineQueue';
 import { formatWard, formatAgencyOwner, formatPOIType, generateRoadAssetHistory } from '../lib/gisService';
 import { formatImageSrc, type ReportSchema } from '../types/report';
 import type { CitizenUser } from '../types/citizen';
