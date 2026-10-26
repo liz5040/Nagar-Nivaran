@@ -8,6 +8,8 @@ import {
   formatAgencyOwner,
   formatPOIType,
 } from '../lib/gisService';
+import { extractPhotoGPS } from '../lib/exifUtils';
+import { LiveLocationMap } from './LiveLocationMap';
 import { queryRagRouting } from '../lib/ragService';
 import type { RouteResponse } from '../lib/ragService';
 import type {
@@ -87,6 +89,10 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
   const [lng, setLng]             = useState<number | null>(null);
   const [gpsError, setGpsError]   = useState('');
   const [locating, setLocating]   = useState(false);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [gpsSource, setGpsSource] = useState<'photo_exif' | 'browser_gps' | 'ip_fallback'>('browser_gps');
+  const [photoGpsDetected, setPhotoGpsDetected] = useState(false);
+  const [browserGpsCoords, setBrowserGpsCoords] = useState<{ lat: number; lng: number; accuracy: number | null } | null>(null);
 
   /* AI CV State (Port 8001) */
   const [cvLoading, setCvLoading]   = useState(false);
@@ -135,11 +141,15 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
       (pos) => {
         const latitude = pos.coords.latitude;
         const longitude = pos.coords.longitude;
+        const accuracy = pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null;
         setLat(latitude);
         setLng(longitude);
+        setGpsAccuracy(accuracy);
+        setGpsSource('browser_gps');
+        setBrowserGpsCoords({ lat: latitude, lng: longitude, accuracy });
         setLocating(false);
-        // Query GIS service
-        fetchGIS(latitude, longitude);
+        // Query GIS service with accuracy and source logging
+        fetchGIS(latitude, longitude, accuracy, 'browser_gps');
       },
       async (err) => {
         console.warn('GPS location error:', err);
@@ -151,9 +161,11 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
             if (ipData.latitude && ipData.longitude) {
               setLat(ipData.latitude);
               setLng(ipData.longitude);
+              setGpsAccuracy(2500);
+              setGpsSource('ip_fallback');
               setGpsError('');
               setLocating(false);
-              fetchGIS(ipData.latitude, ipData.longitude);
+              fetchGIS(ipData.latitude, ipData.longitude, 2500, 'ip_fallback');
               return;
             }
           }
@@ -161,23 +173,37 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
           // IP fallback offline
         }
 
-        // Fallback to Kerala State capital (Trivandrum) instead of Puthencruz
+        // Fallback to Kerala State capital (Trivandrum)
         const fallbackLat = 8.5241;
         const fallbackLng = 76.9366;
         setLat(fallbackLat);
         setLng(fallbackLng);
+        setGpsAccuracy(null);
+        setGpsSource('ip_fallback');
         setGpsError('GPS permission denied — please allow location access in your browser');
         setLocating(false);
-        fetchGIS(fallbackLat, fallbackLng);
+        fetchGIS(fallbackLat, fallbackLng, null, 'ip_fallback');
       },
       { timeout: 10000, enableHighAccuracy: true }
     );
   }
 
-  async function fetchGIS(latitude: number, longitude: number) {
+  function switchToBrowserGps() {
+    if (browserGpsCoords) {
+      setLat(browserGpsCoords.lat);
+      setLng(browserGpsCoords.lng);
+      setGpsAccuracy(browserGpsCoords.accuracy);
+      setGpsSource('browser_gps');
+      fetchGIS(browserGpsCoords.lat, browserGpsCoords.lng, browserGpsCoords.accuracy, 'browser_gps');
+    } else {
+      fetchCurrentLocation();
+    }
+  }
+
+  async function fetchGIS(latitude: number, longitude: number, accuracy?: number | null, source: string = 'browser_gps') {
     setGisLoading(true);
     try {
-      const resData = await resolveFullGISJurisdiction(latitude, longitude);
+      const resData = await resolveFullGISJurisdiction(latitude, longitude, accuracy, source);
       setGisResult(resData);
     } catch (err) {
       console.warn('GIS service unreachable:', err);
@@ -229,13 +255,35 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
     }
   }, [issueType, description]);
 
-  /* ── Handle Photo Upload → Run CV Analysis ── */
+  /* ── Handle Photo Upload → Run CV Analysis & Extract EXIF GPS ── */
   async function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setPhoto(file);
     setPhotoURL(URL.createObjectURL(file));
+
+    // Extract EXIF GPS geotag from uploaded photo
+    try {
+      const photoGps = await extractPhotoGPS(file);
+      if (photoGps.hasLocation && photoGps.latitude && photoGps.longitude) {
+        console.log('[ReportFormPage] Camera EXIF GPS detected in photo:', photoGps);
+        setLat(photoGps.latitude);
+        setLng(photoGps.longitude);
+        setGpsAccuracy(null);
+        setGpsSource('photo_exif');
+        setPhotoGpsDetected(true);
+        setGpsError('');
+        // Immediately query GIS for the photo's genuine coordinates
+        fetchGIS(photoGps.latitude, photoGps.longitude, null, 'photo_exif');
+      } else {
+        console.log('[ReportFormPage] No EXIF GPS found in photo, keeping active location.');
+        setPhotoGpsDetected(false);
+      }
+    } catch (exifErr) {
+      console.warn('[ReportFormPage] EXIF parsing error:', exifErr);
+    }
+
     await analyzePhotoWithCV(file);
   }
 
@@ -701,247 +749,345 @@ export default function ReportFormPage({ setView }: ReportFormPageProps) {
             )}
           </div>
 
-          {/* Location & GIS Card */}
-          <div className="card">
-            <div className="flex-between" style={{ marginBottom: 12 }}>
-              <div className="section-title" style={{ fontSize: '0.9rem', fontWeight: 700 }}>
-                📍 GPS & GIS Jurisdiction Routing
+            {/* Location & GIS Card */}
+          <div className="card" style={{ padding: '18px 20px', borderRadius: 12 }}>
+            <div className="flex-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div className="section-title" style={{ fontSize: '0.96rem', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span>📍</span>
+                  <span>Live GPS & GIS Jurisdiction Routing</span>
+                </div>
+                <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 2 }}>
+                  Live satellite mapping, administrative boundary routing, and road ownership
+                </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={fetchCurrentLocation}
-                disabled={locating || gisLoading}
-              >
-                🔄 Refresh GPS
-              </button>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {gpsSource === 'photo_exif' ? (
+                  <span
+                    style={{
+                      fontSize: '0.70rem',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: 6,
+                      background: '#ECFDF5',
+                      color: '#065F46',
+                      border: '1px solid #A7F3D0',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    📸 Photo Geotag (EXIF)
+                  </span>
+                ) : (
+                  <span
+                    style={{
+                      fontSize: '0.70rem',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: 6,
+                      background: '#EFF6FF',
+                      color: '#1E40AF',
+                      border: '1px solid #BFDBFE',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#3B82F6', display: 'inline-block' }} />
+                    Live Device GPS {gpsAccuracy ? `(±${gpsAccuracy}m)` : ''}
+                  </span>
+                )}
+
+                {photoGpsDetected && gpsSource !== 'photo_exif' && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: '0.68rem', padding: '3px 8px', color: '#059669', background: '#F0FDF4', border: '1px solid #BBF7D0' }}
+                    onClick={() => {
+                      if (photo) {
+                        handlePhotoChange({ target: { files: [photo] } } as any);
+                      }
+                    }}
+                  >
+                    Use Photo Geotag
+                  </button>
+                )}
+
+                {photoGpsDetected && gpsSource === 'photo_exif' && browserGpsCoords && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: '0.68rem', padding: '3px 8px', color: '#2563EB', background: '#EFF6FF', border: '1px solid #BFDBFE' }}
+                    onClick={switchToBrowserGps}
+                  >
+                    Use Device GPS
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={fetchCurrentLocation}
+                  disabled={locating || gisLoading}
+                  style={{ fontSize: '0.72rem', padding: '4px 10px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}
+                >
+                  🔄 Refresh GPS
+                </button>
+              </div>
             </div>
 
             {locating ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                <div className="spinner" style={{ borderTopColor: 'var(--primary)' }} />
-                <span>Acquiring high-accuracy coordinates…</span>
+              <div style={{ padding: '36px 20px', textAlign: 'center', color: '#64748B' }}>
+                <div className="spinner" style={{ margin: '0 auto 10px', borderTopColor: 'var(--primary)' }} />
+                <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>Acquiring live high-accuracy satellite coordinates…</span>
               </div>
             ) : lat && lng ? (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <span style={{ fontSize: '1.2rem' }}>📌</span>
-                  <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                    {lat.toFixed(5)}°N, {lng.toFixed(5)}°E
-                  </span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 18, alignItems: 'stretch' }}>
+                {/* ── LEFT: Live Interactive Map with Red Pin ── */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ flex: 1, minHeight: 340, borderRadius: 12, overflow: 'hidden' }}>
+                    <LiveLocationMap
+                      lat={lat}
+                      lng={lng}
+                      accuracy={gpsAccuracy}
+                      roadName={gisResult?.road?.road_name}
+                      onLocationChange={(newLat, newLng) => {
+                        setLat(newLat);
+                        setLng(newLng);
+                        fetchGIS(newLat, newLng, null, 'map_pin_drag');
+                      }}
+                      height="100%"
+                    />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: '#F8FAFC', borderRadius: 8, border: '1px solid #E2E8F0', fontSize: '0.74rem', color: '#475569' }}>
+                    <span style={{ fontWeight: 600 }}>🔴 Pin: {lat.toFixed(5)}°N, {lng.toFixed(5)}°E</span>
+                    <span style={{ fontSize: '0.68rem', color: '#64748B' }}>🖱️ Click anywhere on map or drag pin to refine</span>
+                  </div>
                 </div>
 
-                {/* GIS Jurisdiction box */}
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>
-                    Official Local Body Jurisdiction
-                  </div>
-
+                {/* ── RIGHT: Clean, Legible GIS Jurisdiction & Road Details ── */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   {gisLoading ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                      <div className="spinner" style={{ width: 14, height: 14, borderTopColor: 'var(--accent)' }} />
-                      <span>Querying PostGIS LSGD boundaries, roads & spatial context…</span>
+                    <div style={{ padding: '30px 20px', textAlign: 'center', background: '#F8FAFC', borderRadius: 10, border: '1px solid #E2E8F0' }}>
+                      <div className="spinner" style={{ margin: '0 auto 8px', borderTopColor: 'var(--primary)' }} />
+                      <span style={{ fontSize: '0.80rem', color: '#64748B' }}>Querying LSGD boundaries, road ownership & safety zones…</span>
                     </div>
                   ) : gisResult ? (
-                    <div>
-                      <div className="flex-between">
-                        <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--accent)' }}>
-                          {gisResult.local_body} {gisResult.local_body_ml ? `(${gisResult.local_body_ml})` : ''}
+                    <>
+                      {/* 1. Official Local Body Jurisdiction Card */}
+                      <div
+                        style={{
+                          padding: '14px 16px',
+                          borderRadius: 10,
+                          background: '#FFFFFF',
+                          border: '1px solid #E2E8F0',
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.66rem', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
+                          Official Local Body Jurisdiction
                         </div>
-                        {gisResult.ward && (
-                          <span
-                            style={{
-                              fontSize: '0.68rem',
-                              fontWeight: 700,
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                              background: '#F0F9FF',
-                              color: '#0284C7',
-                              border: '1px solid #BAE6FD',
-                            }}
-                          >
-                            📍 {formatWard(gisResult.ward)}
+                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+                          <div>
+                            <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0F172A', lineHeight: 1.3 }}>
+                              {gisResult.local_body}
+                            </div>
+                            {gisResult.local_body_ml && (
+                              <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: 2, fontWeight: 500 }}>
+                                {gisResult.local_body_ml}
+                              </div>
+                            )}
+                          </div>
+
+                          {gisResult.ward && (
+                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  fontSize: '0.70rem',
+                                  fontWeight: 700,
+                                  padding: '3px 8px',
+                                  borderRadius: 6,
+                                  background: '#F0F9FF',
+                                  color: '#0284C7',
+                                  border: '1px solid #BAE6FD',
+                                }}
+                              >
+                                📍 {formatWard(gisResult.ward)}
+                              </span>
+                              <div style={{ fontSize: '0.60rem', color: '#64748B', marginTop: 2 }}>
+                                {gisResult.ward_source === 'polygon'
+                                  ? 'PostGIS Boundary'
+                                  : (gisResult.ward_distance_m
+                                      ? `Nearest Centroid (~${gisResult.ward_distance_m}m)`
+                                      : 'Centroid Index')}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap', fontSize: '0.70rem' }}>
+                          <span style={{ background: '#F1F5F9', color: '#334155', padding: '2px 8px', borderRadius: 4, fontWeight: 600 }}>
+                            {gisResult.district} District
                           </span>
-                        )}
+                          <span style={{ background: '#F1F5F9', color: '#334155', padding: '2px 8px', borderRadius: 4, fontWeight: 600, textTransform: 'capitalize' }}>
+                            {gisResult.body_type?.replace('_', ' ') || 'Local Body'}
+                          </span>
+                          {gisResult.lsgi_code && (
+                            <span style={{ background: '#F1F5F9', color: '#475569', padding: '2px 8px', borderRadius: 4, fontWeight: 500 }}>
+                              LSGI Code: #{gisResult.lsgi_code}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                        {gisResult.district ? `${gisResult.district} District · ` : ''}
-                        Type: <span style={{ textTransform: 'capitalize' }}>{gisResult.body_type?.replace('_', ' ') || 'Local Body'}</span>
-                        {gisResult.lsgi_code ? ` · Code: ${gisResult.lsgi_code}` : ''}
-                      </div>
-
-                      {/* Snapped Road Context (Megha's /snap-road) */}
+                      {/* 2. Snapped Road & Infrastructure Ownership */}
                       {gisResult.road && (
                         <div
                           style={{
-                            marginTop: 10,
-                            padding: '10px 12px',
-                            borderRadius: 'var(--radius-sm)',
-                            background: '#F8FAFC',
-                            border: '1px solid var(--border)',
+                            padding: '14px 16px',
+                            borderRadius: 10,
+                            background: '#FFFFFF',
+                            border: '1px solid #E2E8F0',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
-                            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                              🛣️ {gisResult.road.road_name} ({gisResult.road.highway_type || 'road'})
-                            </span>
-                            <span
-                              style={{
-                                fontSize: '0.65rem',
-                                fontWeight: 700,
-                                padding: '1px 6px',
-                                borderRadius: 4,
-                                background: '#E0F2FE',
-                                color: '#0369A1',
-                              }}
-                            >
-                              {formatAgencyOwner(gisResult.road.agency_owner)}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                            Snapped distance: {gisResult.road.distance_m}m · Importance: {gisResult.road.importance || 'local'}
-                            {gisResult.road.road_segment_id ? ` · Segment ID: #${gisResult.road.road_segment_id}` : ''}
+                          <div style={{ fontSize: '0.66rem', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
+                            Infrastructure & Road Corridor
                           </div>
 
-                          {/* Asset History & Recurrence Signal */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>
+                              🛣️ {gisResult.road.road_name}
+                            </div>
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontWeight: 700,
+                                padding: '3px 8px',
+                                borderRadius: 6,
+                                background: '#F0FDF4',
+                                color: '#15803D',
+                                border: '1px solid #BBF7D0',
+                              }}
+                            >
+                              🏛️ {formatAgencyOwner(gisResult.road.agency_owner)}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: 8, marginTop: 6, fontSize: '0.72rem', color: '#64748B', flexWrap: 'wrap' }}>
+                            <span>Class: <strong style={{ color: '#334155', textTransform: 'capitalize' }}>{gisResult.road.highway_type || 'road'}</strong></span>
+                            <span>•</span>
+                            <span>Snapped offset: <strong style={{ color: '#334155' }}>{gisResult.road.distance_m}m</strong></span>
+                            {gisResult.road.road_segment_id && (
+                              <>
+                                <span>•</span>
+                                <span>Segment: <strong style={{ color: '#334155' }}>#{gisResult.road.road_segment_id}</strong></span>
+                              </>
+                            )}
+                          </div>
+
+                          {/* Asset History Pill */}
                           {(gisResult.road.asset_history || gisResult.asset_history) && (() => {
                             const hist = gisResult.road.asset_history || gisResult.asset_history!;
-                            if (hist.total_reports === 0) {
-                              return (
-                                <div
-                                  style={{
-                                    marginTop: 8,
-                                    padding: '6px 10px',
-                                    borderRadius: 6,
-                                    background: '#F8FAFC',
-                                    border: '1px solid #E2E8F0',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    fontSize: '0.7rem',
-                                    color: 'var(--text-secondary)',
-                                  }}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                    <span>📋</span>
-                                    <span>
-                                      <strong>Asset History (Segment #{hist.road_segment_id}):</strong> No prior complaints registered on this segment
-                                    </span>
-                                  </div>
-                                  <span
-                                    style={{
-                                      fontSize: '0.62rem',
-                                      fontWeight: 700,
-                                      padding: '1px 6px',
-                                      borderRadius: 4,
-                                      background: '#F1F5F9',
-                                      color: '#64748B',
-                                    }}
-                                  >
-                                    Clean Record
-                                  </span>
-                                </div>
-                              );
-                            }
+                            const isClean = hist.total_reports === 0;
                             return (
                               <div
                                 style={{
-                                  marginTop: 8,
-                                  padding: '8px 10px',
+                                  marginTop: 10,
+                                  padding: '8px 12px',
                                   borderRadius: 6,
-                                  background: hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FFFBEB' : '#F1F5F9',
-                                  border: `1px solid ${hist.recurrence_level === 'HIGH' || hist.recurrence_level === 'CHRONIC' ? '#FDE68A' : '#CBD5E1'}`,
+                                  background: isClean ? '#F8FAFC' : '#FFFBEB',
+                                  border: `1px solid ${isClean ? '#E2E8F0' : '#FDE68A'}`,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  fontSize: '0.73rem',
+                                  gap: 6,
                                 }}
                               >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.74rem', fontWeight: 700, color: hist.recurrence_level === 'HIGH' ? '#B45309' : '#334155' }}>
-                                    <span>🔄</span>
-                                    <span>Asset History (Segment #{hist.road_segment_id})</span>
-                                  </div>
-                                  <span
-                                    style={{
-                                      fontSize: '0.63rem',
-                                      fontWeight: 800,
-                                      padding: '2px 7px',
-                                      borderRadius: 4,
-                                      background: hist.recurrence_level === 'HIGH' ? '#FEF3C7' : '#E2E8F0',
-                                      color: hist.recurrence_level === 'HIGH' ? '#92400E' : '#475569',
-                                      border: `1px solid ${hist.recurrence_level === 'HIGH' ? '#FCD34D' : '#CBD5E1'}`,
-                                      letterSpacing: '0.04em',
-                                    }}
-                                  >
-                                    ⚡ {hist.recurrence_level} RECURRENCE SIGNAL
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: isClean ? '#475569' : '#92400E' }}>
+                                  <span>📋</span>
+                                  <span style={{ fontWeight: 600 }}>
+                                    {isClean ? 'Asset History: No prior complaints registered on this segment' : hist.summary}
                                   </span>
                                 </div>
-                                <div style={{ fontSize: '0.72rem', color: '#1E293B', fontWeight: 600, marginTop: 4 }}>
-                                  {hist.summary}
-                                </div>
-                                <div style={{ display: 'flex', gap: 10, marginTop: 4, fontSize: '0.67rem', color: '#64748B', flexWrap: 'wrap' }}>
-                                  {hist.resolved_count > 0 && <span>Avg Repair: <strong>{hist.avg_repair_days} days</strong> • </span>}
-                                  <span>Resolved: <strong>{hist.resolved_count}/{hist.total_reports}</strong></span>
-                                  <span>•</span>
-                                  <span>Recurrence Score: <strong>{Math.round(hist.recurrence_score * 100)}%</strong> (Priority Engine Input)</span>
-                                </div>
+                                <span
+                                  style={{
+                                    fontSize: '0.62rem',
+                                    fontWeight: 800,
+                                    padding: '2px 6px',
+                                    borderRadius: 4,
+                                    background: isClean ? '#E2E8F0' : '#FEF3C7',
+                                    color: isClean ? '#475569' : '#B45309',
+                                    letterSpacing: '0.04em',
+                                  }}
+                                >
+                                  {isClean ? 'CLEAN RECORD' : `⚡ ${hist.recurrence_level}`}
+                                </span>
                               </div>
                             );
                           })()}
                         </div>
                       )}
 
-                      {/* High Risk Prone Area Indicator (Hospitals, Clinics, Ambulance & Fire Stations, Schools, Colleges, Anganwadis) */}
-                      {gisResult.is_critical_zone && (
+                      {/* 3. Safety Perimeter / High-Risk Prone Area */}
+                      {gisResult.is_critical_zone && gisResult.nearest_critical_poi && (gisResult.nearest_critical_poi.distance_m ?? 99999) <= 1500 ? (
                         <div
                           style={{
-                            marginTop: 8,
-                            padding: '8px 10px',
-                            borderRadius: 'var(--radius-sm)',
-                            background: 'var(--danger-bg)',
-                            border: '1px solid var(--danger-border)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 3,
-                            fontSize: '0.72rem',
-                            color: 'var(--danger)',
+                            padding: '12px 14px',
+                            borderRadius: 10,
+                            background: '#FEF2F2',
+                            border: '1px solid #FECACA',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.80rem', fontWeight: 800, color: '#B91C1C' }}>
                             <span>🚨</span>
-                            <span>
-                              High Risk Prone Area: {gisResult.nearest_critical_poi ? `Within ${gisResult.nearest_critical_poi.distance_m}m of ${gisResult.nearest_critical_poi.name} (${formatPOIType(gisResult.nearest_critical_poi.type)})` : 'Arterial Transport Corridor'}
-                            </span>
+                            <span>High Risk Safety Zone (Within {gisResult.nearest_critical_poi.distance_m}m)</span>
                           </div>
-                          {gisResult.nearest_critical_poi?.rationale ? (
-                            <div style={{ fontSize: '0.67rem', opacity: 0.92, paddingLeft: 22, fontWeight: 500 }}>
+                          <div style={{ fontSize: '0.80rem', fontWeight: 700, color: '#991B1B', marginTop: 3 }}>
+                            {gisResult.nearest_critical_poi.name} ({formatPOIType(gisResult.nearest_critical_poi.type)})
+                          </div>
+                          {gisResult.nearest_critical_poi.rationale && (
+                            <div style={{ fontSize: '0.72rem', color: '#7F1D1D', marginTop: 3, lineHeight: 1.4 }}>
                               {gisResult.nearest_critical_poi.category === 'emergency' ? '🚑' : '🚸'} {gisResult.nearest_critical_poi.rationale}
-                            </div>
-                          ) : (
-                            <div style={{ fontSize: '0.67rem', opacity: 0.92, paddingLeft: 22, fontWeight: 500 }}>
-                              ⚠️ Critical safety zone: ambulance delays cost lives or high child pedestrian density at peak hours
                             </div>
                           )}
                         </div>
+                      ) : (
+                        <div
+                          style={{
+                            padding: '10px 14px',
+                            borderRadius: 8,
+                            background: '#F0FDF4',
+                            border: '1px solid #DCFCE7',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            fontSize: '0.74rem',
+                            color: '#166534',
+                          }}
+                        >
+                          <span>🛡️</span>
+                          <span><strong>Standard Safety Zone:</strong> No emergency hospital or school hazard within 1,500m</span>
+                        </div>
                       )}
-                    </div>
+                    </>
                   ) : (
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                       GIS boundary active across all 14 Kerala districts
                     </div>
                   )}
-                </div>
 
-                {gpsError && (
-                  <div style={{ marginTop: 8, fontSize: '0.72rem', color: 'var(--warning)' }}>
-                    ℹ️ {gpsError}
-                  </div>
-                )}
+                  {gpsError && (
+                    <div style={{ marginTop: 4, fontSize: '0.72rem', color: 'var(--warning)' }}>
+                      ℹ️ {gpsError}
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
