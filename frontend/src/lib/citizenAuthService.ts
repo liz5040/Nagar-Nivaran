@@ -170,6 +170,17 @@ export function seedResolvedDemoReport(citizen: CitizenUser): void {
       citations: [{ source_doc: 'Kerala Highway Protection Act & PWD Manual 2020' }],
       needs_review: false,
     },
+    cvRepairVerification: {
+      status: 'VERIFIED',
+      verified: true,
+      reason: 'Dense bituminous patch fully restored road surface without anomalies.',
+      metrics: {
+        potholes_before: 1,
+        potholes_after: 0,
+        similarity_score: 0.94,
+        potholes_cleared: true,
+      },
+    },
     audit: [
       {
         timestamp: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
