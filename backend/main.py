@@ -39,7 +39,7 @@ try:
         PORT,
     )
     from .database import engine, get_db, Base
-    from .models import User, Report, WorkOrder, AuditLog, Notification
+    from .models import User, Report, WorkOrder, AuditLog, Notification, Issue, IssueStatusHistory
     from .schemas import (
         LoginRequest,
         TokenResponse,
@@ -56,6 +56,11 @@ try:
         WorkOrderUpdate,
         WorkOrderOut,
         KPIsOut,
+        IssueOut,
+        IssueCreate,
+        IssueStatusHistoryOut,
+        IssueStatusTransitionRequest,
+        IssueListOut,
     )
     from .auth import (
         hash_password,
@@ -85,7 +90,7 @@ except ImportError:
         PORT,
     )
     from database import engine, get_db, Base
-    from models import User, Report, WorkOrder, AuditLog, Notification
+    from models import User, Report, WorkOrder, AuditLog, Notification, Issue, IssueStatusHistory
     from schemas import (
         LoginRequest,
         TokenResponse,
@@ -102,6 +107,11 @@ except ImportError:
         WorkOrderUpdate,
         WorkOrderOut,
         KPIsOut,
+        IssueOut,
+        IssueCreate,
+        IssueStatusHistoryOut,
+        IssueStatusTransitionRequest,
+        IssueListOut,
     )
     from auth import (
         hash_password,
@@ -823,3 +833,281 @@ def resolve_conflict(
     db.commit()
     db.refresh(report)
     return ReportOut.model_validate(report)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Spine: Issue & Status History Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+def record_status_history(
+    db: Session,
+    issue: Issue,
+    to_status: str,
+    action: str,
+    actor_id: str = "system",
+    actor_role: str = "system",
+    actor_name: Optional[str] = None,
+    agency: Optional[str] = None,
+    remarks: Optional[str] = None,
+    metadata_dict: Optional[dict] = None,
+) -> IssueStatusHistory:
+    """
+    Core state-machine status transition logger.
+    Updates Issue status, handles lifecycle side effects (resolution timestamps,
+    reopen counter), and records an immutable IssueStatusHistory entry.
+    """
+    now = datetime.now(timezone.utc)
+    from_status = issue.status
+    issue.status = to_status
+    issue.updated_at = now
+
+    if to_status == "resolved" and not issue.resolved_at:
+        issue.resolved_at = now
+        if actor_name:
+            issue.resolved_by = actor_name
+    elif to_status == "reopened":
+        issue.reopen_count = (issue.reopen_count or 0) + 1
+        if remarks:
+            issue.reopen_reason = remarks
+
+    history_entry = IssueStatusHistory(
+        issue_id=issue.id,
+        from_status=from_status,
+        to_status=to_status,
+        actor_id=actor_id,
+        actor_name=actor_name,
+        actor_role=actor_role,
+        agency=agency or issue.assigned_agency,
+        action=action,
+        remarks=remarks,
+        metadata_json=json.dumps(metadata_dict) if metadata_dict else None,
+        created_at=now,
+    )
+    db.add(history_entry)
+
+    # Mirror into AuditLog for cross-system telemetry
+    db.add(
+        AuditLog(
+            issue_id=issue.id,
+            report_id=issue.id,
+            at=now,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action=action,
+            from_value=from_status,
+            to_value=to_status,
+            note=remarks,
+        )
+    )
+    return history_entry
+
+
+@app.get("/api/issues", response_model=IssueListOut)
+def list_issues(
+    status: Optional[str] = None,
+    agency: Optional[str] = None,
+    district: Optional[str] = None,
+    ward: Optional[str] = None,
+    issue_type: Optional[str] = None,
+    priority: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """
+    Query issues across the system with filtering by status, assigned agency,
+    geographic jurisdiction (district/ward), severity priority, and search.
+    """
+    query = db.query(Issue)
+    if status:
+        query = query.filter(Issue.status == status)
+    if agency:
+        query = query.filter(Issue.assigned_agency == agency.upper())
+    if district:
+        query = query.filter(Issue.district.ilike(f"%{district}%"))
+    if ward:
+        query = query.filter(Issue.ward.ilike(f"%{ward}%"))
+    if issue_type:
+        query = query.filter(Issue.issue_type.ilike(f"%{issue_type}%"))
+    if priority:
+        query = query.filter(Issue.priority == priority.lower())
+    if q:
+        search_filter = or_(
+            Issue.title.ilike(f"%{q}%"),
+            Issue.description.ilike(f"%{q}%"),
+            Issue.road_name.ilike(f"%{q}%"),
+            Issue.local_body.ilike(f"%{q}%"),
+        )
+        query = query.filter(search_filter)
+
+    total = query.count()
+    items = query.order_by(desc(Issue.created_at)).offset(offset).limit(limit).all()
+    return IssueListOut(total=total, items=[IssueOut.model_validate(i) for i in items])
+
+
+@app.get("/api/issues/{issue_id}", response_model=IssueOut)
+def get_issue(issue_id: str, db: Session = Depends(get_db)):
+    """
+    Retrieve single issue by ID with its complete embedded status history timeline.
+    """
+    issue = db.query(Issue).filter(Issue.id == issue_id).first()
+    if not issue:
+        # Fallback check for report ID
+        rep = db.query(Report).filter(Report.id == issue_id).first()
+        if rep:
+            return IssueOut(
+                id=rep.id,
+                title=rep.title,
+                description=rep.description,
+                issue_type=rep.issue_type,
+                created_at=rep.created_at,
+                updated_at=rep.updated_at,
+                lat=rep.lat,
+                lng=rep.lng,
+                location_accuracy_m=rep.location_accuracy_m,
+                location_source=rep.location_source,
+                ward_id=rep.ward_id,
+                district=rep.district,
+                road_name=rep.road_name,
+                road_owner=rep.road_owner,
+                assigned_agency=rep.assigned_agency,
+                priority=rep.final_severity or "medium",
+                base_severity=rep.base_severity,
+                final_severity=rep.final_severity,
+                status=rep.status,
+                image_url=rep.image_url,
+                after_image_url=rep.after_image_url,
+                citizen_phone=rep.citizen_phone,
+                status_history=[],
+                work_orders=[],
+            )
+        raise HTTPException(status_code=404, detail="Issue not found")
+    return IssueOut.model_validate(issue)
+
+
+@app.get("/api/issues/{issue_id}/history", response_model=List[IssueStatusHistoryOut])
+def get_issue_history(issue_id: str, db: Session = Depends(get_db)):
+    """
+    Get the complete chronological status history timeline for an issue.
+    """
+    history = (
+        db.query(IssueStatusHistory)
+        .filter(IssueStatusHistory.issue_id == issue_id)
+        .order_by(IssueStatusHistory.created_at.asc())
+        .all()
+    )
+    return [IssueStatusHistoryOut.model_validate(h) for h in history]
+
+
+@app.post("/api/issues", response_model=IssueOut)
+def create_issue(
+    payload: IssueCreate,
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Create an Issue directly on the spine table.
+    Automatically generates initial status history entry (status='submitted').
+    """
+    now = datetime.now(timezone.utc)
+    issue_id = f"iss-{uuid.uuid4().hex[:12]}"
+    priority = payload.priority or "medium"
+
+    issue = Issue(
+        id=issue_id,
+        title=payload.title,
+        description=payload.description,
+        category=payload.category or "Roads & Public Infrastructure",
+        issue_type=payload.issue_type or "Pothole",
+        lat=payload.lat,
+        lng=payload.lng,
+        location_accuracy_m=payload.location_accuracy_m,
+        location_source=payload.location_source or "gps",
+        address=payload.address,
+        ward=payload.ward,
+        ward_id=payload.ward_id,
+        district=payload.district or "Ernakulam",
+        local_body=payload.local_body,
+        road_name=payload.road_name,
+        road_owner=payload.road_owner,
+        assigned_agency=payload.assigned_agency or "UNASSIGNED",
+        priority=priority,
+        base_severity=priority,
+        final_severity=priority,
+        status="submitted",
+        image_url=payload.image_url,
+        citizen_phone=payload.citizen_phone,
+        reporter_id=user.id if user else payload.reporter_id,
+        reporter_name=user.name if user else payload.reporter_name,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(issue)
+
+    # Initial status transition
+    record_status_history(
+        db=db,
+        issue=issue,
+        to_status="submitted",
+        action="issue_created",
+        actor_id=user.id if user else (payload.reporter_id or "citizen_anon"),
+        actor_name=user.name if user else (payload.reporter_name or "Citizen"),
+        actor_role="citizen" if (user or payload.reporter_id) else "anonymous",
+        remarks="Issue lodged via Nagar Nivaran core API intake.",
+    )
+
+    db.commit()
+    db.refresh(issue)
+    return IssueOut.model_validate(issue)
+
+
+@app.post("/api/issues/{issue_id}/transition", response_model=IssueOut)
+def transition_issue_status(
+    issue_id: str,
+    payload: IssueStatusTransitionRequest,
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Execute a status transition on an Issue with audit trail recording.
+    """
+    issue = db.query(Issue).filter(Issue.id == issue_id).first()
+    if not issue:
+        raise HTTPException(status_code=404, detail="Issue not found")
+
+    actor_id = user.id if user else (payload.actor_id or "system")
+    actor_name = user.name if user else payload.actor_name
+    actor_role = user.role if user else (payload.actor_role or "officer")
+    agency = (user.agency if user and user.agency else payload.agency) or issue.assigned_agency
+    action = payload.action or f"transition_to_{payload.to_status}"
+
+    record_status_history(
+        db=db,
+        issue=issue,
+        to_status=payload.to_status,
+        action=action,
+        actor_id=actor_id,
+        actor_name=actor_name,
+        actor_role=actor_role,
+        agency=agency,
+        remarks=payload.remarks,
+        metadata_dict=payload.metadata,
+    )
+    db.commit()
+    db.refresh(issue)
+    return IssueOut.model_validate(issue)
+
+
+@app.patch("/api/issues/{issue_id}/status", response_model=IssueOut)
+def patch_issue_status(
+    issue_id: str,
+    payload: IssueStatusTransitionRequest,
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Convenience PATCH endpoint for transitioning issue status.
+    """
+    return transition_issue_status(issue_id, payload, user, db)
+
