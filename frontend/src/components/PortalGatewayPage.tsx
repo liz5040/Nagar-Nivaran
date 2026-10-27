@@ -449,7 +449,7 @@ export default function PortalGatewayPage({ setView, officer, citizen, isOnline:
               textShadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
             }}>
               Your Voice Builds a<br />
-              Better <span style={{ color: '#9FC7B8' }}>Tomorrow</span>
+              Better <span style={{ color: '#9FC7B8' }}>Kerala</span>
             </h1>
 
             {/* Sub-description */}
