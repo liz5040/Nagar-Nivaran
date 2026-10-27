@@ -649,6 +649,14 @@ def find_nearest_high_risk_poi(lat: float, lon: float, district: Optional[str] =
 # Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
 
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "gis-service"}
+
+@app.get("/")
+def root():
+    return {"message": "Nagar Nivaran GIS Service is running"}
+
 @app.post("/locate")
 def locate(req: LocateRequest):
     lb = find_local_body(req.lat, req.lon)

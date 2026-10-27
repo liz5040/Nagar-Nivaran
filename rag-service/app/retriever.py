@@ -33,13 +33,61 @@ def tokenize(text: str):
     return [_stem(w) for w in re.findall(r"[a-z0-9]+", t) if w not in STOP]
 
 
+DEFAULT_RULES = [
+    {
+        "id": "rule_roads_kma_30",
+        "doc": "Every Municipality shall be responsible for the construction, maintenance, and repair of all public streets, bridges, municipal roads, and drainage facilities situated within the municipal area.",
+        "meta": {"source_doc": "Kerala Municipality Act, 1994", "section": "Section 30 (First Schedule)", "page": 14, "authority_hint": "Municipality (local body)", "topic": "road", "issue_types": ",road,pothole,all,"}
+    },
+    {
+        "id": "rule_roads_pwd_sh",
+        "doc": "State Highways (SH), Major District Roads (MDR), and National Highway alignments are under the direct engineering jurisdiction and maintenance responsibility of Kerala Public Works Department (PWD Roads Wing) or NHAI.",
+        "meta": {"source_doc": "Kerala Highway Act & PWD Maintenance Code", "section": "Chapter 4", "page": 28, "authority_hint": "Kerala PWD (Roads Wing)", "topic": "road", "issue_types": ",road,highway,pothole,all,"}
+    },
+    {
+        "id": "rule_streetlight_kseb_order",
+        "doc": "The daily operation, switching on and off, replacement of fused bulbs, and routine maintenance of streetlights is the exclusive statutory responsibility of the respective Local Self Government Institution (Local Body). KSEB is responsible solely for power supply up to the metering terminal point.",
+        "meta": {"source_doc": "KSEB Metered Street Light Supply Order (B.O. 496/2004)", "section": "Clause 4", "page": 2, "authority_hint": "Local body (operation) / KSEB (supply)", "topic": "streetlight", "issue_types": ",streetlight,all,"}
+    },
+    {
+        "id": "rule_streetlight_nilaavu",
+        "doc": "Under the NILAAVU smart street lighting project, the Local Self Government Department (LSGD) in partnership with Energy Management Centre manages automatic switching and maintenance across Kerala municipal divisions.",
+        "meta": {"source_doc": "KSEB NILAAVU LED Scheme Order", "section": "Section 2", "page": 3, "authority_hint": "Local body / LSGD", "topic": "streetlight", "issue_types": ",streetlight,all,"}
+    },
+    {
+        "id": "rule_solid_waste_kma",
+        "doc": "The collection, transportation, and scientific disposal of solid waste, municipal garbage, and clearance of blocked public drains is an obligatory municipal function under the Kerala Municipality Act.",
+        "meta": {"source_doc": "Kerala Municipality Act, 1994", "section": "Section 326", "page": 78, "authority_hint": "Municipality (local body)", "topic": "garbage", "issue_types": ",garbage,waste,all,"}
+    },
+    {
+        "id": "rule_water_kwa",
+        "doc": "Public water distribution mains, drinking water supply pipelines, and repair of pipe bursts are under the statutory jurisdiction of Kerala Water Authority (KWA).",
+        "meta": {"source_doc": "Kerala Water Supply and Sewerage Act", "section": "Section 15", "page": 12, "authority_hint": "Kerala Water Authority (KWA)", "topic": "water", "issue_types": ",water,all,"}
+    }
+]
+
+
 def _load():
-    if _state:
+    if _state.get("col"):
         return
     _state["model"] = SentenceTransformer("all-MiniLM-L6-v2")
     _state["rerank"] = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
-    col = chromadb.PersistentClient(path=DB_PATH).get_collection("rules")
-    data = col.get(include=["documents", "metadatas"])
+
+    client = chromadb.PersistentClient(path=DB_PATH)
+    try:
+        col = client.get_collection("rules")
+        data = col.get(include=["documents", "metadatas"])
+        if not data["ids"]:
+            raise ValueError("empty collection")
+    except Exception:
+        col = client.get_or_create_collection("rules", metadata={"hnsw:space": "cosine"})
+        ids = [r["id"] for r in DEFAULT_RULES]
+        docs = [r["doc"] for r in DEFAULT_RULES]
+        metas = [r["meta"] for r in DEFAULT_RULES]
+        embeddings = _state["model"].encode(docs).tolist()
+        col.add(ids=ids, documents=docs, embeddings=embeddings, metadatas=metas)
+        data = col.get(include=["documents", "metadatas"])
+
     _state["col"] = col
     _state["ids"] = data["ids"]
     _state["docs"] = dict(zip(data["ids"], data["documents"]))
