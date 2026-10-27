@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { View } from '../App';
-import { getAllReports, saveReport, syncQueuedReports } from '../lib/offlineQueue';
+import { getAllReports, syncQueuedReports } from '../lib/offlineQueue';
 import { formatWard, formatAgencyOwner, formatPOIType, generateRoadAssetHistory } from '../lib/gisService';
 import { formatImageSrc, type ReportSchema } from '../types/report';
 import type { CitizenUser } from '../types/citizen';
@@ -510,6 +510,15 @@ function ReportCardItem({
       active: stage === 'IN_PROGRESS',
     },
     {
+      title: '✅ Resolved by Authority',
+      desc: isResolved || isReopened
+        ? `Marked solved by ${report.assignedOfficerName || 'Field Officer'}${report.resolvedAt ? ` on ${formatDate(report.resolvedAt)}` : ''}`
+        : 'Awaiting authority to mark as resolved',
+      done: ['RESOLVED', 'REOPENED'].includes(stage),
+      active: stage === 'RESOLVED',
+      resolvedStep: true,
+    },
+    {
       title: 'CV Repair Verified',
       desc: report.cvRepairVerification
         ? `${report.cvRepairVerification.status}: ${report.cvRepairVerification.reason}`
@@ -667,6 +676,21 @@ function ReportCardItem({
                     🔄 Reopened by Citizen
                   </span>
                 )}
+                {(isResolved || isReopened) && (
+                  <span
+                    style={{
+                      background: '#ECFDF5',
+                      color: '#16A34A',
+                      border: '1.5px solid #10B981',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      padding: '2px 10px',
+                      borderRadius: 20,
+                    }}
+                  >
+                    ✅ SOLVED
+                  </span>
+                )}
                 {isResolved && !isConfirmed && !isReopened && (
                   <span
                     style={{
@@ -680,7 +704,7 @@ function ReportCardItem({
                       animation: 'pulse 2s infinite',
                     }}
                   >
-                    🔔 Verification Awaiting
+                    🔔 Your Verification Needed
                   </span>
                 )}
               </div>
