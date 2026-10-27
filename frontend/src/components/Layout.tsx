@@ -26,7 +26,7 @@ const NAV = [
   { id: 'hotspots' as View,   icon: '🗺️', label: 'Civic Hotspots Radar' },
 ];
 
-export default function Layout({ view, setView, isOnline, citizen, setCitizen, children }: LayoutProps) {
+export default function Layout({ view, setView, isOnline: _isOnline, citizen, setCitizen, children }: LayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [unread, setUnread] = useState(getUnreadCount);
@@ -247,10 +247,6 @@ export default function Layout({ view, setView, isOnline, citizen, setCitizen, c
           <span>Search services, complaints, resolutions...</span>
         </div>
         <div className="cb-header-right">
-          <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:'.72rem', color: isOnline ? '#16A34A' : '#CA8A04' }}>
-            <span style={{ width:6, height:6, borderRadius:'50%', background: isOnline ? '#22C55E' : '#EAB308', display:'inline-block' }}/>
-            {isOnline ? 'Live' : 'Offline'}
-          </div>
           <div
             className="cb-bell"
             title={unread > 0 ? `${unread} unread notification${unread > 1 ? 's' : ''}` : 'Notifications'}

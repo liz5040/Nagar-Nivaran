@@ -10,7 +10,7 @@ interface PortalGatewayPageProps {
   isOnline: boolean;
 }
 
-export default function PortalGatewayPage({ setView, officer, citizen, isOnline }: PortalGatewayPageProps) {
+export default function PortalGatewayPage({ setView, officer, citizen, isOnline: _isOnline }: PortalGatewayPageProps) {
   const [hoveredCard, setHoveredCard] = useState<'citizen' | 'authority' | null>(null);
   const [hoveredNav, setHoveredNav] = useState<string | null>(null);
   const [loginHover, setLoginHover] = useState(false);
@@ -64,10 +64,6 @@ export default function PortalGatewayPage({ setView, officer, citizen, isOnline 
             <span>👤</span>
             <span>{officer ? officer.name.split(' ')[0] : 'Login'}</span>
           </button>
-          <div style={{ display:'flex', alignItems:'center', gap:5, fontSize:'.72rem', color: isOnline ? '#16A34A' : '#CA8A04' }}>
-            <span style={{ width:7, height:7, borderRadius:'50%', background: isOnline ? '#22C55E' : '#EAB308', display:'inline-block' }}/>
-            {isOnline ? 'Live' : 'Offline'}
-          </div>
         </div>
       </nav>
 
