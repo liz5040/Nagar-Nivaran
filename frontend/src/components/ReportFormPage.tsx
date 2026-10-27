@@ -94,7 +94,8 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
   const [cvLoading, setCvLoading]   = useState(false);
   const [cvResult, setCvResult]     = useState<CVAnalysisResult | null>(null);
   const [cvError, setCvError]       = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
 
   /* GIS State (Port 8003) */
   const [gisLoading, setGisLoading] = useState(false);
@@ -239,6 +240,16 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
     setPhoto(file);
     setPhotoURL(URL.createObjectURL(file));
     await analyzePhotoWithCV(file);
+    e.target.value = '';
+  }
+
+  function handleRemovePhoto() {
+    setPhoto(null);
+    setPhotoURL('');
+    setCvResult(null);
+    setCvError(null);
+    if (cameraRef.current) cameraRef.current.value = '';
+    if (galleryRef.current) galleryRef.current.value = '';
   }
 
   async function analyzePhotoWithCV(fileToAnalyze?: File | null) {
@@ -561,70 +572,172 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
               📸 Issue Photo (AI Defect Scan)
             </div>
 
-            <div
-              className={`photo-upload-zone ${photoURL ? 'has-image' : ''}`}
-              style={{
-                border: '2px dashed var(--border)',
-                borderRadius: 'var(--radius)',
-                padding: photoURL ? 8 : 32,
-                textAlign: 'center',
-                cursor: 'pointer',
-                background: 'var(--bg-input)',
-                minHeight: photoURL ? 'auto' : 180,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              onClick={() => fileRef.current?.click()}
-            >
-              {photoURL ? (
-                <div style={{ position: 'relative', width: '100%', maxHeight: 320, overflow: 'hidden', borderRadius: 'var(--radius-sm)' }}>
-                  <img
-                    src={photoURL}
-                    alt="Preview"
-                    style={{ width: '100%', maxHeight: 320, objectFit: 'contain', display: 'block' }}
-                  />
-                </div>
-              ) : (
-                <>
-                  <div style={{ fontSize: '2.5rem', marginBottom: 8 }}>📷</div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>
-                    Tap to Capture or Upload Photo
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Camera / JPG, PNG, WEBP · AI will analyze the photo automatically
-                  </div>
-                </>
-              )}
-            </div>
-
+            {/* Hidden native inputs for Camera and Gallery */}
             <input
-              ref={fileRef}
+              ref={cameraRef}
               type="file"
               accept="image/*"
               capture="environment"
               style={{ display: 'none' }}
               onChange={handlePhotoChange}
             />
+            <input
+              ref={galleryRef}
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={handlePhotoChange}
+            />
 
-            {photoURL && (
-              <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => fileRef.current?.click()}
+            {!photoURL ? (
+              <div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                    gap: 14,
+                    marginBottom: 12,
+                  }}
                 >
-                  🔄 Change Photo
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => analyzePhotoWithCV(photo)}
-                  disabled={cvLoading}
+                  {/* Option 1: Live Camera */}
+                  <div
+                    onClick={() => cameraRef.current?.click()}
+                    style={{
+                      border: '2px dashed #0284C7',
+                      background: 'rgba(2, 132, 199, 0.05)',
+                      borderRadius: 'var(--radius)',
+                      padding: '24px 16px',
+                      textAlign: 'center',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      transition: 'all .2s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = 'rgba(2, 132, 199, 0.12)';
+                      e.currentTarget.style.borderColor = '#0369A1';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'rgba(2, 132, 199, 0.05)';
+                      e.currentTarget.style.borderColor = '#0284C7';
+                    }}
+                  >
+                    <div style={{ fontSize: '2.4rem' }}>📷</div>
+                    <div style={{ fontWeight: 800, color: '#0369A1', fontSize: '0.98rem' }}>
+                      Take Photo with Camera
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: '#0284C7' }}>
+                      Opens device camera directly
+                    </div>
+                  </div>
+
+                  {/* Option 2: Gallery Upload */}
+                  <div
+                    onClick={() => galleryRef.current?.click()}
+                    style={{
+                      border: '2px dashed #16A34A',
+                      background: 'rgba(22, 163, 74, 0.05)',
+                      borderRadius: 'var(--radius)',
+                      padding: '24px 16px',
+                      textAlign: 'center',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      transition: 'all .2s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = 'rgba(22, 163, 74, 0.12)';
+                      e.currentTarget.style.borderColor = '#15803D';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'rgba(22, 163, 74, 0.05)';
+                      e.currentTarget.style.borderColor = '#16A34A';
+                    }}
+                  >
+                    <div style={{ fontSize: '2.4rem' }}>🖼️</div>
+                    <div style={{ fontWeight: 800, color: '#15803D', fontSize: '0.98rem' }}>
+                      Upload from Gallery / Files
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: '#16A34A' }}>
+                      Select existing JPG, PNG, or WEBP
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
+                  AI defect verification model will automatically scan the photo for road or civic hazards.
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div
+                  style={{
+                    position: 'relative',
+                    width: '100%',
+                    maxHeight: 340,
+                    overflow: 'hidden',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                    background: '#0B132B',
+                  }}
                 >
-                  {cvLoading ? 'Scanning…' : '🤖 Run AI Verification'}
-                </button>
+                  <img
+                    src={photoURL}
+                    alt="Preview"
+                    style={{ width: '100%', maxHeight: 340, objectFit: 'contain', display: 'block', margin: '0 auto' }}
+                  />
+                </div>
+
+                <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => cameraRef.current?.click()}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    📷 Retake with Camera
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => galleryRef.current?.click()}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    🖼️ Choose from Gallery
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => analyzePhotoWithCV(photo)}
+                    disabled={cvLoading}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    {cvLoading ? 'Scanning…' : '🤖 Run AI Verification'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRemovePhoto}
+                    style={{
+                      background: 'transparent',
+                      border: '1px solid #EF4444',
+                      color: '#EF4444',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: '6px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      marginLeft: 'auto',
+                    }}
+                  >
+                    🗑️ Remove Photo
+                  </button>
+                </div>
               </div>
             )}
 

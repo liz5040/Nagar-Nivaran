@@ -56,9 +56,9 @@ export default function HomePage({ setView, isOnline, citizen }: HomePageProps) 
   );
 
   const total      = reports.length;
-  const inProgress = reports.filter(r => r.stage === 'IN_PROGRESS' || r.stage === 'ASSIGNED' || r.syncStatus === 'syncing').length;
-  const resolved   = reports.filter(r => r.stage === 'RESOLVED' || r.syncStatus === 'synced').length;
-  const awaiting   = reports.filter(r => r.stage === 'REPORTED' || r.stage === 'AI_VERIFIED' || r.syncStatus === 'queued').length;
+  const inProgress = reports.filter(r => (r.stage === 'IN_PROGRESS' || r.stage === 'ASSIGNED' || r.syncStatus === 'syncing') && !r.citizenConfirmed).length;
+  const resolved   = reports.filter(r => r.stage === 'RESOLVED' || r.citizenConfirmed).length;
+  const awaiting   = reports.filter(r => !r.citizenConfirmed && r.stage !== 'RESOLVED' && (r.stage === 'REPORTED' || r.stage === 'AI_VERIFIED' || r.syncStatus === 'queued')).length;
 
   const stats = [
     { label:'Total Complaints', value: total || 1, icon:'📋', iconBg:'#EEF4FF', iconColor:'#1565C0' },
@@ -301,7 +301,8 @@ export default function HomePage({ setView, isOnline, citizen }: HomePageProps) 
           </div>
           <div>
             {recentList.map(r => {
-              const statusKey = r.stage || r.syncStatus || 'queued';
+              const isDone = r.stage === 'RESOLVED' || Boolean(r.citizenConfirmed);
+              const statusKey = isDone ? 'RESOLVED' : (r.stage || r.syncStatus || 'queued');
               const s = STATUS_STYLE[statusKey] || STATUS_STYLE.queued;
               return (
                 <div key={r.id} className="cd-complaint-row" onClick={() => setView('my-reports')}>

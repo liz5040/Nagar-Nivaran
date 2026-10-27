@@ -468,26 +468,37 @@ function ReportCardItem({
   const sev = SEVERITY_CONFIG[sevKey] || SEVERITY_CONFIG.HIGH;
   const imgSrc = formatImageSrc(report.imageBase64);
 
-  // Lifecycle Timeline Steps — driven by actual stage
+  // Lifecycle Timeline Steps — forward-inferred: if a later step is done,
+  // all prior steps are implicitly done too, regardless of what `stage` says.
   const stage = report.stage || 'REPORTED';
+
+  // Derive the effective "highest completed step" from the most authoritative signals
+  const hasCvVerification = Boolean(report.cvRepairVerification);
+  const hasWorkOrder      = Boolean(report.workOrderId || report.assignedOfficerName);
+  const hasResolved       = isResolved || isReopened || isConfirmed || hasCvVerification;
+  const hasInProgress     = hasResolved || ['IN_PROGRESS'].includes(stage);
+  const hasAssigned       = hasInProgress || hasWorkOrder || ['ASSIGNED'].includes(stage);
+  const hasGisRouted      = hasAssigned || ['ROUTED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage);
+  const hasAiVerified     = hasGisRouted || ['AI_VERIFIED', 'ROUTED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage);
+
   const TIMELINE_STEPS = [
     {
       title: 'Submitted',
       desc: 'Citizen photo & high-precision GPS recorded',
       done: true,
-      active: stage === 'REPORTED',
+      active: stage === 'REPORTED' && !hasAiVerified,
     },
     {
       title: 'AI Verified',
       desc: `YOLO11 scan verified (${Math.round(cv.confidence * 100)}% confidence · ${cv.severity} severity)`,
-      done: ['AI_VERIFIED', 'ROUTED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
-      active: stage === 'AI_VERIFIED',
+      done: hasAiVerified,
+      active: stage === 'AI_VERIFIED' && !hasGisRouted,
     },
     {
       title: 'GIS Routed',
       desc: `${gis.local_body} (${gis.district || 'Ernakulam'} District)`,
-      done: ['ROUTED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
-      active: stage === 'ROUTED',
+      done: hasGisRouted,
+      active: stage === 'ROUTED' && !hasAssigned,
     },
     {
       title: 'Work Order Assigned',
@@ -496,37 +507,37 @@ function ReportCardItem({
         : report.assignedOfficerName
           ? `Assigned to ${report.assignedOfficerName} (${report.assignedDept || 'Department'})`
           : 'Awaiting department assignment',
-      done: ['ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
-      active: stage === 'ASSIGNED',
+      done: hasAssigned,
+      active: stage === 'ASSIGNED' && !hasInProgress,
     },
     {
       title: 'Repair In Progress',
-      desc: stage === 'IN_PROGRESS'
-        ? 'Field maintenance crew actively working on-site'
-        : isResolved || isReopened
-          ? `Repair completed — marked resolved${report.resolvedAt ? ` on ${formatDate(report.resolvedAt)}` : ''}`
+      desc: hasResolved
+        ? `Repair completed — marked resolved${report.resolvedAt ? ` on ${formatDate(report.resolvedAt)}` : ''}`
+        : stage === 'IN_PROGRESS'
+          ? 'Field maintenance crew actively working on-site'
           : 'Awaiting crew deployment',
-      done: ['IN_PROGRESS', 'RESOLVED', 'REOPENED'].includes(stage),
-      active: stage === 'IN_PROGRESS',
+      done: hasInProgress,
+      active: stage === 'IN_PROGRESS' && !hasResolved,
     },
     {
       title: '✅ Resolved by Authority',
-      desc: isResolved || isReopened
+      desc: hasResolved
         ? `Marked solved by ${report.assignedOfficerName || 'Field Officer'}${report.resolvedAt ? ` on ${formatDate(report.resolvedAt)}` : ''}`
         : 'Awaiting authority to mark as resolved',
-      done: ['RESOLVED', 'REOPENED'].includes(stage),
-      active: stage === 'RESOLVED',
+      done: hasResolved,
+      active: isResolved && !hasCvVerification && !isConfirmed,
       resolvedStep: true,
     },
     {
       title: 'CV Repair Verified',
       desc: report.cvRepairVerification
         ? `${report.cvRepairVerification.status}: ${report.cvRepairVerification.reason}`
-        : isResolved
+        : hasResolved
           ? 'Authority submitted after-photo for CV analysis'
           : 'Pending authority resolution upload',
-      done: Boolean(report.cvRepairVerification),
-      active: isResolved && !report.cvRepairVerification,
+      done: hasCvVerification,
+      active: hasResolved && !hasCvVerification,
       cvStatus: report.cvRepairVerification?.status,
     },
     {
@@ -539,11 +550,11 @@ function ReportCardItem({
         ? `Rated ${report.citizenRating || 5}/5★ — Ticket Closed`
         : isReopened
           ? `Reopened: "${report.citizenReopenReason || 'Substandard repair'}"`
-          : isResolved
+          : hasResolved
             ? 'Your sign-off required to close this ticket'
             : 'Awaiting authority resolution before review',
       done: isConfirmed,
-      active: isResolved && !isConfirmed && !isReopened,
+      active: hasResolved && !isConfirmed && !isReopened,
       isReopenedState: isReopened,
     },
   ];
