@@ -1153,31 +1153,6 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 18, alignItems: 'stretch' }}>
                 {/* ── LEFT: Live Interactive Map with Red Pin ── */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {/* Regional Quick Presets */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 600 }}>Quick Presets:</span>
-                    <button
-                      type="button"
-                      style={{ padding: '3px 9px', borderRadius: 6, fontSize: '0.72rem', border: '1px solid #CBD5E1', background: '#F8FAFC', cursor: 'pointer', fontWeight: 600, color: '#334155' }}
-                      onClick={() => { setLat(9.9605); setLng(76.2946); fetchGIS(9.9605, 76.2946); }}
-                    >
-                      Kochi
-                    </button>
-                    <button
-                      type="button"
-                      style={{ padding: '3px 9px', borderRadius: 6, fontSize: '0.72rem', border: '1px solid #CBD5E1', background: '#F8FAFC', cursor: 'pointer', fontWeight: 600, color: '#334155' }}
-                      onClick={() => { setLat(10.5344); setLng(76.2005); fetchGIS(10.5344, 76.2005); }}
-                    >
-                      Thrissur
-                    </button>
-                    <button
-                      type="button"
-                      style={{ padding: '3px 9px', borderRadius: 6, fontSize: '0.72rem', border: '1px solid #CBD5E1', background: '#F8FAFC', cursor: 'pointer', fontWeight: 600, color: '#334155' }}
-                      onClick={() => { setLat(9.8959); setLng(76.7184); fetchGIS(9.8959, 76.7184); }}
-                    >
-                      Idukki (Thodupuzha)
-                    </button>
-                  </div>
                   <div style={{ flex: 1, minHeight: 340, borderRadius: 12, overflow: 'hidden' }}>
                     <LiveLocationMap
                       lat={lat}
