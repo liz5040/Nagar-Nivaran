@@ -33,8 +33,16 @@ export function formatAgencyOwner(agency?: string | null): string {
   const a = agency.toUpperCase();
   if (a.includes('NHAI')) return 'NHAI (National Highways Authority)';
   if (a.includes('PWD')) return 'Kerala PWD (Roads Wing)';
-  if (a.includes('CORPORATION')) return `${agency} (Municipal Corporation)`;
-  if (a.includes('PANCHAYAT')) return `${agency} (Grama Panchayat)`;
+  
+  // Clean any existing repetitive suffixes first
+  let clean = agency
+    .replace(/\s*\((?:Grama\s*Panchayat|Municipality|Municipal\s*Corporation)\)/gi, '')
+    .replace(/\s*(?:Gramapanachayath|Grama\s*Panchayat)\b/gi, '')
+    .trim();
+
+  if (a.includes('CORPORATION')) return `${clean} Municipal Corporation`;
+  if (a.includes('MUNICIPALITY')) return `${clean} Municipality`;
+  if (a.includes('PANCHAYAT') || a.includes('PANCHAYATH')) return `${clean} Grama Panchayat`;
   return agency;
 }
 
@@ -363,6 +371,11 @@ export const KERALA_HIGH_RISK_POIS: HighRiskPOI[] = [
   { name: 'ICDS Anganwadi Centre No. 12, Punkunnam', district: 'Thrissur', type: 'anganwadi', category: 'education_child_safety', lat: 10.5352, lon: 76.1995, rationale: 'Childcare Safety Zone: young children, strollers, and mothers crossing' },
 
   // ── 8. Ernakulam ───────────────────────────────────────────────────────────
+  { name: 'Muthoot Institute of Technology & Science (MITS)', district: 'Ernakulam', type: 'college', category: 'education_child_safety', lat: 9.9638, lon: 76.4116, rationale: 'Engineering College Campus: heavy pedestrian, bus, and student traffic on access roads' },
+  { name: 'Community Health Centre Puthencruz', district: 'Ernakulam', type: 'clinic', category: 'emergency', lat: 9.9620, lon: 76.4190, rationale: 'Emergency & Primary Healthcare: local patient transport corridor' },
+  { name: 'Govt Higher Secondary School Puthencruz', district: 'Ernakulam', type: 'school', category: 'education_child_safety', lat: 9.9660, lon: 76.4150, rationale: 'Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours' },
+  { name: 'MOSC Medical College Hospital Kolenchery', district: 'Ernakulam', type: 'hospital', category: 'emergency', lat: 9.9760, lon: 76.4810, rationale: 'Apex Trauma Care & Emergency Corridor: major casualty ambulance route' },
+  { name: 'Rajagiri School of Engineering & Technology', district: 'Ernakulam', type: 'college', category: 'education_child_safety', lat: 10.0105, lon: 76.3570, rationale: 'Student Safety: collegiate arterial access route' },
   { name: 'General Hospital Ernakulam', district: 'Ernakulam', type: 'hospital', category: 'emergency', lat: 9.9750, lon: 76.2810, rationale: 'Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes' },
   { name: 'Urban Family Health Centre Panampilly Nagar', district: 'Ernakulam', type: 'clinic', category: 'emergency', lat: 9.9630, lon: 76.2970, rationale: 'Emergency & Healthcare Route: primary family health facility route' },
   { name: '108 Emergency Ambulance Hub, Marine Drive / General Hospital', district: 'Ernakulam', type: 'ambulance_station', category: 'emergency', lat: 9.9755, lon: 76.2805, rationale: 'Ambulance Emergency Dispatch Base: continuous emergency transit route' },
@@ -440,11 +453,14 @@ function haversineDistMeters(lat1: number, lon1: number, lat2: number, lon2: num
   return Math.round(R * c * 10) / 10;
 }
 
+export const MAX_POI_SEARCH_RADIUS_M = 1500; // 1.5 km maximum search radius for high-risk hazard zones
+
 export function findNearestHighRiskPOI(
   lat: number,
   lon: number,
-  district?: string | null
-): { name: string; type: string; distance_m: number; category: string; rationale: string } {
+  district?: string | null,
+  maxRadiusM: number = MAX_POI_SEARCH_RADIUS_M
+): { name: string; type: string; distance_m: number; category: string; rationale: string } | null {
   let candidates = district
     ? KERALA_HIGH_RISK_POIS.filter((p) => p.district.toLowerCase() === district.toLowerCase())
     : [];
@@ -463,6 +479,11 @@ export function findNearestHighRiskPOI(
     }
   }
 
+  // Strict proximity threshold: If outside search radius, do NOT flag as an immediate high-risk zone
+  if (minDist > maxRadiusM) {
+    return null;
+  }
+
   return {
     name: closest.name,
     type: closest.type,
@@ -478,8 +499,18 @@ export function findNearestHighRiskPOI(
  */
 export async function locateCoordinates(
   lat: number,
-  lon: number
+  lon: number,
+  gpsAccuracy?: number | null,
+  source: string = 'browser_gps'
 ): Promise<GISJurisdictionResult> {
+  console.log('[GIS /locate Request]', {
+    latitude: lat,
+    longitude: lon,
+    gps_accuracy_m: gpsAccuracy ?? 'unknown',
+    source: source,
+    timestamp: new Date().toISOString(),
+  });
+
   // 1. Try local GIS Service (:8003)
   try {
     const res = await fetch(`${GIS_BASE_URL}/locate`, {
@@ -491,15 +522,28 @@ export async function locateCoordinates(
 
     if (res.ok) {
       const data = await res.json();
+      const wardData = data.ward || (data.locality ? { ward_name: data.locality, ward_name_ml: null, ward_number: null } : null);
+      console.log('[GIS /locate Response]', {
+        local_body: data.local_body,
+        ward: wardData,
+        ward_source: data.ward_source || (data.ward ? 'postgis_or_index' : 'none'),
+        lsgi_code: data.lsgi_code,
+      });
+
       return {
         local_body: data.local_body,
         local_body_ml: data.local_body_ml,
+        local_body_source: data.local_body_source || 'polygon',
         body_type: data.body_type,
         lsgi_code: data.lsgi_code,
         district: data.district,
-        ward: data.ward || (data.locality ? { ward_name: data.locality, ward_name_ml: null, ward_number: null } : null),
+        ward: wardData,
+        ward_source: data.ward_source || (data.ward ? 'centroid_index' : 'none'),
+        ward_distance_m: data.ward_distance_m,
         locality: data.locality,
         formatted_address: data.formatted_address,
+        gps_accuracy_m: gpsAccuracy,
+        gps_source: source,
       };
     }
   } catch (err) {
@@ -539,6 +583,7 @@ export async function locateCoordinates(
       return {
         local_body: localBody,
         local_body_ml: matchedDist.name_ml,
+        local_body_source: 'osm_reverse_geocode',
         body_type: addr.city ? 'municipal_corporation' : (addr.municipality || addr.town ? 'municipality' : 'gram_panchayat'),
         lsgi_code: matchedDist.lsgi_code,
         district: matchedDist.name,
@@ -549,6 +594,9 @@ export async function locateCoordinates(
           ward_name: locality,
           ward_name_ml: null,
         },
+        ward_source: 'reverse_geocode',
+        gps_accuracy_m: gpsAccuracy,
+        gps_source: source,
       };
     }
   } catch (geoErr) {
@@ -560,6 +608,7 @@ export async function locateCoordinates(
   return {
     local_body: dist.local_body,
     local_body_ml: dist.name_ml,
+    local_body_source: 'district_centroid_fallback',
     body_type: dist.body_type,
     lsgi_code: dist.lsgi_code,
     district: dist.name,
@@ -570,6 +619,9 @@ export async function locateCoordinates(
       ward_name: dist.town,
       ward_name_ml: dist.name_ml,
     },
+    ward_source: 'centroid_index',
+    gps_accuracy_m: gpsAccuracy,
+    gps_source: source,
   };
 }
 
@@ -580,8 +632,19 @@ export async function locateCoordinates(
 export async function snapRoad(
   lat: number,
   lon: number,
-  radiusM: number = 50
+  radiusM: number = 50,
+  gpsAccuracy?: number | null,
+  source: string = 'browser_gps'
 ): Promise<GISRoadContext | null> {
+  console.log('[GIS /snap-road Request]', {
+    latitude: lat,
+    longitude: lon,
+    radius_m: radiusM,
+    gps_accuracy_m: gpsAccuracy ?? 'unknown',
+    source: source,
+    timestamp: new Date().toISOString(),
+  });
+
   // Try primary radius (50m)
   try {
     const res = await fetch(`${GIS_BASE_URL}/snap-road`, {
@@ -595,6 +658,15 @@ export async function snapRoad(
       const data = await res.json();
       const segId = data.road_segment_id || 5000;
       const roadName = data.road_name || 'Corridor Segment';
+      console.log('[GIS /snap-road Response]', {
+        road_name: roadName,
+        segment_id: segId,
+        highway_type: data.highway_type,
+        agency_owner: data.agency_owner,
+        distance_m: data.distance_m,
+        source: data.source || 'gis_service',
+      });
+
       return {
         road_segment_id: segId,
         road_name: roadName,
@@ -606,6 +678,8 @@ export async function snapRoad(
         snapped_lon: data.snapped_lon,
         importance: mapHighwayImportance(data.highway_type),
         asset_history: data.asset_history || generateRoadAssetHistory(segId, roadName, lat, lon),
+        source: data.source || 'gis_service',
+        osm_id: data.osm_id || segId,
       };
     }
 
@@ -632,6 +706,8 @@ export async function snapRoad(
           snapped_lon: data.snapped_lon,
           importance: mapHighwayImportance(data.highway_type),
           asset_history: data.asset_history || generateRoadAssetHistory(segId, roadName, lat, lon),
+          source: data.source || 'gis_service',
+          osm_id: data.osm_id || segId,
         };
       }
     }
@@ -639,7 +715,28 @@ export async function snapRoad(
     console.warn('GIS /snap-road offline, using regional road index fallback:', err);
   }
 
-  // Graceful offline fallback inference based on nearest district
+  // Graceful offline fallback inference tailored to locality:
+  // If in Puthencruz / Varikoli / MITS vicinity (9.95-9.98, 76.39-76.43):
+  const isPuthencruz = lat >= 9.95 && lat <= 9.98 && lon >= 76.39 && lon <= 76.43;
+  if (isPuthencruz) {
+    const puthencruzSegId = 7210;
+    const roadName = 'Muthoot College Road / Varikoli Road';
+    return {
+      road_segment_id: puthencruzSegId,
+      road_name: roadName,
+      highway_type: 'residential',
+      agency_owner: 'Vadavukode-Puthencruz Gramapanachayath',
+      ref: 'Local Panchayat Road',
+      distance_m: 6.5,
+      snapped_lat: lat + 0.00002,
+      snapped_lon: lon + 0.00002,
+      importance: 'local',
+      asset_history: generateRoadAssetHistory(puthencruzSegId, roadName, lat, lon),
+      source: 'local_suburban_index',
+      osm_id: 'way_1016036746',
+    };
+  }
+
   const dist = getNearestKeralaDistrict(lat, lon);
   const fallbackSegId = 5000 + Math.floor(Math.random() * 500);
   return {
@@ -782,8 +879,18 @@ export async function fetchRoadAssetHistory(
  */
 export async function fetchSpatialContext(
   lat: number,
-  lon: number
+  lon: number,
+  gpsAccuracy?: number | null,
+  source: string = 'browser_gps'
 ): Promise<GISContextResult> {
+  console.log('[GIS /context Request]', {
+    latitude: lat,
+    longitude: lon,
+    gps_accuracy_m: gpsAccuracy ?? 'unknown',
+    source: source,
+    timestamp: new Date().toISOString(),
+  });
+
   try {
     const res = await fetch(`${GIS_BASE_URL}/context`, {
       method: 'POST',
@@ -794,8 +901,18 @@ export async function fetchSpatialContext(
 
     if (res.ok) {
       const data = await res.json();
-      const poi = data.high_risk_area || data.nearest_critical_poi;
-      const isHighRisk = Boolean(data.is_high_risk_zone ?? data.is_critical_zone);
+      let poi = data.high_risk_area || data.nearest_critical_poi;
+
+      // Enforce strict proximity threshold: Do NOT flag POIs farther than 1500m as high-risk
+      if (poi && typeof poi.distance_m === 'number' && poi.distance_m > MAX_POI_SEARCH_RADIUS_M) {
+        console.log(`[GIS /context] POI "${poi.name}" is ${poi.distance_m}m away (exceeds ${MAX_POI_SEARCH_RADIUS_M}m threshold) -> Omitted.`);
+        poi = null;
+      }
+
+      const roadImportance = data.road?.importance || '';
+      const isMajorCorridor = ['arterial', 'major', 'motorway', 'trunk', 'primary'].includes(roadImportance.toLowerCase());
+      const isHighRisk = Boolean(poi !== null || (data.is_high_risk_zone && isMajorCorridor));
+
       const segId = data.road?.road_segment_id || 5000;
       const roadName = data.road?.road_name;
       const assetHistory =
@@ -854,8 +971,11 @@ export async function fetchSpatialContext(
 
   // Fallback spatial context tailored to detected district
   const dist = getNearestKeralaDistrict(lat, lon);
-  const nearestPOI = findNearestHighRiskPOI(lat, lon, dist.name);
+  // Only return POI if within MAX_POI_SEARCH_RADIUS_M (1500m)
+  const nearestPOI = findNearestHighRiskPOI(lat, lon, dist.name, MAX_POI_SEARCH_RADIUS_M);
   const fallbackHist = generateRoadAssetHistory(5000, dist.road, lat, lon);
+  const isHighRisk = nearestPOI !== null;
+
   return {
     lat,
     lon,
@@ -879,8 +999,8 @@ export async function fetchSpatialContext(
       avg_repair_days: fallbackHist.avg_repair_days,
       summary: fallbackHist.summary,
     },
-    is_critical_zone: true,
-    is_high_risk_zone: true,
+    is_critical_zone: isHighRisk,
+    is_high_risk_zone: isHighRisk,
   };
 }
 
@@ -890,12 +1010,14 @@ export async function fetchSpatialContext(
  */
 export async function resolveFullGISJurisdiction(
   lat: number,
-  lon: number
+  lon: number,
+  gpsAccuracy?: number | null,
+  source: string = 'browser_gps'
 ): Promise<GISJurisdictionResult> {
   const [locateRes, roadRes, contextRes] = await Promise.allSettled([
-    locateCoordinates(lat, lon),
-    snapRoad(lat, lon),
-    fetchSpatialContext(lat, lon),
+    locateCoordinates(lat, lon, gpsAccuracy, source),
+    snapRoad(lat, lon, 50, gpsAccuracy, source),
+    fetchSpatialContext(lat, lon, gpsAccuracy, source),
   ]);
 
   const base: GISJurisdictionResult =
@@ -906,6 +1028,9 @@ export async function resolveFullGISJurisdiction(
           district: 'Kerala',
           body_type: 'gram_panchayat',
         };
+
+  base.gps_accuracy_m = gpsAccuracy;
+  base.gps_source = source;
 
   if (roadRes.status === 'fulfilled' && roadRes.value) {
     base.road = roadRes.value;

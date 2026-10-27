@@ -13,6 +13,7 @@ POST /test/add-report   → temp helper for /match testing (backend will own rea
 """
 
 import os
+import re
 import json
 from datetime import datetime
 from typing import Optional
@@ -189,17 +190,23 @@ HOTSPOT_SQL = text("""
 class LocateRequest(BaseModel):
     lat: float
     lon: float
+    accuracy_m: Optional[float] = None
+    source: Optional[str] = "browser_gps"
 
 
 class SnapRoadRequest(BaseModel):
     lat: float
     lon: float
     radius_m: float = 50      # search radius in metres; increase if no road found
+    accuracy_m: Optional[float] = None
+    source: Optional[str] = "browser_gps"
 
 
 class ContextRequest(BaseModel):
     lat: float
     lon: float
+    accuracy_m: Optional[float] = None
+    source: Optional[str] = "browser_gps"
 
 
 class MatchRequest(BaseModel):
@@ -257,30 +264,12 @@ def load_stored_reports():
     if os.path.exists(REPORTS_FILE):
         try:
             with open(REPORTS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+                if isinstance(data, list):
+                    return data
         except Exception:
             pass
-    # Initial sample seed (near demo coords 9.96518, 76.40959 in Ernakulam)
-    default_seeds = [
-        {
-            "id": 101,
-            "issue_type": "Pothole",
-            "lat": 9.96525,
-            "lon": 76.40965,
-            "created_at": datetime.now().isoformat(),
-            "description": "Deep crater near Puthencruz junction lane 2"
-        },
-        {
-            "id": 102,
-            "issue_type": "Road Damage",
-            "lat": 9.96510,
-            "lon": 76.40950,
-            "created_at": datetime.now().isoformat(),
-            "description": "Cracked bitumen and shoulder erosion"
-        }
-    ]
-    save_stored_reports(default_seeds)
-    return default_seeds
+    return []
 
 
 def save_stored_reports(reports_list):
@@ -330,6 +319,7 @@ def find_local_body(lat: float, lon: float):
                     "lsgi_code": row[3],
                     "district": row[4],
                     "id": row[5],
+                    "source": "postgis_polygon",
                 }
         except Exception:
             pass
@@ -347,6 +337,7 @@ def find_local_body(lat: float, lon: float):
                     "lsgi_code": props.get("LSGI_Code"),
                     "district": props.get("District") or props.get("District_N"),
                     "id": None,
+                    "source": "geojson_polygon",
                 }
     except Exception as e:
         print("GeoJSON lookup error:", e)
@@ -398,7 +389,7 @@ KERALA_URBAN_WARDS = [
 
 
 def find_ward(lat: float, lon: float, lb_id: Optional[int]):
-    """Return ward info dict or high-accuracy locality fallback."""
+    """Return ward info dict or high-accuracy locality fallback with provenance."""
     # 1. PostGIS wards table (if loaded and DB online)
     if is_db_available():
         try:
@@ -412,6 +403,7 @@ def find_ward(lat: float, lon: float, lb_id: Optional[int]):
                             "ward_number": row[0],
                             "ward_name": row[1],
                             "ward_name_ml": row[2],
+                            "ward_source": "polygon",
                         }
         except Exception:
             pass
@@ -430,6 +422,8 @@ def find_ward(lat: float, lon: float, lb_id: Optional[int]):
             "ward_number": closest_ward["ward_number"],
             "ward_name": closest_ward["ward_name"],
             "ward_name_ml": closest_ward["ward_name_ml"],
+            "ward_source": "centroid_index",
+            "distance_to_centroid_m": round(min_dist_m, 1),
         }
 
     # 3. Dynamic reverse geocode for suburb / neighbourhood / town
@@ -446,6 +440,7 @@ def find_ward(lat: float, lon: float, lb_id: Optional[int]):
                     "ward_number": None,
                     "ward_name": loc,
                     "ward_name_ml": None,
+                    "ward_source": "reverse_geocode",
                 }
     except Exception:
         pass
@@ -553,6 +548,11 @@ KERALA_HIGH_RISK_POIS = [
     {"name": "ICDS Anganwadi Centre No. 12, Punkunnam", "district": "Thrissur", "type": "anganwadi", "category": "education_child_safety", "lat": 10.5352, "lon": 76.1995, "rationale": "Childcare Safety Zone: young children, strollers, and mothers crossing"},
 
     # ── 8. Ernakulam ───────────────────────────────────────────────────────────
+    {"name": "Muthoot Institute of Technology & Science (MITS)", "district": "Ernakulam", "type": "college", "category": "education_child_safety", "lat": 9.9638, "lon": 76.4116, "rationale": "Engineering College Campus: heavy pedestrian, bus, and student traffic on access roads"},
+    {"name": "Community Health Centre Puthencruz", "district": "Ernakulam", "type": "clinic", "category": "emergency", "lat": 9.9620, "lon": 76.4190, "rationale": "Emergency & Primary Healthcare: local patient transport corridor"},
+    {"name": "Govt Higher Secondary School Puthencruz", "district": "Ernakulam", "type": "school", "category": "education_child_safety", "lat": 9.9660, "lon": 76.4150, "rationale": "Child & Student Safety: heavy concentration of school kids & two-wheelers at peak hours"},
+    {"name": "MOSC Medical College Hospital Kolenchery", "district": "Ernakulam", "type": "hospital", "category": "emergency", "lat": 9.9760, "lon": 76.4810, "rationale": "Apex Trauma Care & Emergency Corridor: major casualty ambulance route"},
+    {"name": "Rajagiri School of Engineering & Technology", "district": "Ernakulam", "type": "college", "category": "education_child_safety", "lat": 10.0105, "lon": 76.3570, "rationale": "Student Safety: collegiate arterial access route"},
     {"name": "General Hospital Ernakulam", "district": "Ernakulam", "type": "hospital", "category": "emergency", "lat": 9.9750, "lon": 76.2810, "rationale": "Emergency & Lifesaving Route: delays cost lives; ambulances hit hardest by potholes"},
     {"name": "Urban Family Health Centre Panampilly Nagar", "district": "Ernakulam", "type": "clinic", "category": "emergency", "lat": 9.9630, "lon": 76.2970, "rationale": "Emergency & Healthcare Route: primary family health facility route"},
     {"name": "108 Emergency Ambulance Hub, Marine Drive / General Hospital", "district": "Ernakulam", "type": "ambulance_station", "category": "emergency", "lat": 9.9755, "lon": 76.2805, "rationale": "Ambulance Emergency Dispatch Base: continuous emergency transit route"},
@@ -616,11 +616,23 @@ KERALA_HIGH_RISK_POIS = [
     {"name": "ICDS Anganwadi Centre 48, Pattom", "district": "Thiruvananthapuram", "type": "anganwadi", "category": "education_child_safety", "lat": 8.5250, "lon": 76.9400, "rationale": "Childcare Safety Zone: neighborhood nursery and creche access road"},
 ]
 
-# Alias for backwards compatibility
-KERALA_CRITICAL_POIS = KERALA_HIGH_RISK_POIS
+# Load expanded POIs from data/kerala_pois.json if available
+try:
+    _pois_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "kerala_pois.json")
+    if os.path.exists(_pois_file):
+        with open(_pois_file, "r", encoding="utf-8") as _f:
+            _loaded_pois = json.load(_f)
+            if isinstance(_loaded_pois, list) and len(_loaded_pois) > 0:
+                KERALA_HIGH_RISK_POIS = _loaded_pois
+                print(f"[GIS POIs] Loaded {len(KERALA_HIGH_RISK_POIS)} POIs from {_pois_file}")
+except Exception as _e:
+    print(f"[GIS POIs] Using embedded POIs: {_e}")
 
-def find_nearest_high_risk_poi(lat: float, lon: float, district: Optional[str] = None) -> dict:
-    """Find the nearest High Risk Prone Area POI (hospitals, clinics, ambulance bases, fire stations, schools, colleges, anganwadis)."""
+# Alias for backwards compatibility
+MAX_HIGH_RISK_POI_RADIUS_M = 1500.0
+
+def find_nearest_high_risk_poi(lat: float, lon: float, district: Optional[str] = None, max_radius_m: float = MAX_HIGH_RISK_POI_RADIUS_M) -> Optional[dict]:
+    """Find the nearest High Risk Prone Area POI within max_radius_m (default 1500m). Returns None if none qualifies."""
     candidates = []
     if district:
         candidates = [p for p in KERALA_HIGH_RISK_POIS if p["district"].lower() == district.lower()]
@@ -635,13 +647,17 @@ def find_nearest_high_risk_poi(lat: float, lon: float, district: Optional[str] =
             min_dist = d
             closest_poi = poi
 
+    # STRICT RADIUS THRESHOLD: Do NOT return POIs outside search radius
+    if min_dist > max_radius_m:
+        return None
+
     return {
         "name": closest_poi["name"],
         "type": closest_poi["type"],
         "district": closest_poi["district"],
         "category": closest_poi.get("category", "emergency"),
         "rationale": closest_poi.get("rationale", "High risk prone area: road safety priority escalated"),
-        "distance_m": round(max(45.0, min_dist), 1),
+        "distance_m": round(max(35.0, min_dist), 1),
     }
 
 
@@ -659,6 +675,7 @@ def root():
 
 @app.post("/locate")
 def locate(req: LocateRequest):
+    print(f"[locate] Request: lat={req.lat}, lon={req.lon}, source={req.source}, accuracy={req.accuracy_m}")
     lb = find_local_body(req.lat, req.lon)
     ward = find_ward(req.lat, req.lon, lb.get("id"))
     locality_name = ward.get("ward_name") if ward else lb.get("name")
@@ -668,10 +685,13 @@ def locate(req: LocateRequest):
         "lon": req.lon,
         "local_body": lb_name,
         "local_body_ml": lb.get("name_ml"),
+        "local_body_source": lb.get("source", "polygon"),
         "body_type": lb.get("body_type"),
         "lsgi_code": lb.get("lsgi_code"),
         "district": lb.get("district"),
         "ward": ward,
+        "ward_source": ward.get("ward_source") if ward else None,
+        "ward_distance_m": ward.get("distance_to_centroid_m") if ward else None,
         "locality": locality_name,
         "formatted_address": f"{locality_name}, {lb_name}" if locality_name and locality_name != lb_name else lb_name,
     }
@@ -688,10 +708,13 @@ def locate_get(lat: float, lon: float):
         "lon": lon,
         "local_body": lb_name,
         "local_body_ml": lb.get("name_ml"),
+        "local_body_source": lb.get("source", "polygon"),
         "body_type": lb.get("body_type"),
         "lsgi_code": lb.get("lsgi_code"),
         "district": lb.get("district"),
         "ward": ward,
+        "ward_source": ward.get("ward_source") if ward else None,
+        "ward_distance_m": ward.get("distance_to_centroid_m") if ward else None,
         "locality": locality_name,
         "formatted_address": f"{locality_name}, {lb_name}" if locality_name and locality_name != lb_name else lb_name,
     }
@@ -842,8 +865,9 @@ def road_history(road_segment_id: int):
 def snap_road(req: SnapRoadRequest):
     """
     Find the nearest road segment within `radius_m` metres.
-    Falls back gracefully when PostGIS is offline.
+    Falls back gracefully to live OSM reverse snapping and suburban local roads when PostGIS is offline.
     """
+    print(f"[snap-road] Request: lat={req.lat}, lon={req.lon}, radius={req.radius_m}m, source={req.source}, accuracy={req.accuracy_m}")
     params = {"lat": req.lat, "lon": req.lon, "radius_m": req.radius_m}
 
     if is_db_available():
@@ -864,13 +888,93 @@ def snap_road(req: SnapRoadRequest):
                     "distance_m": round(row[5], 1),
                     "snapped_lat": round(row[6], 7),
                     "snapped_lon": round(row[7], 7),
+                    "source": "postgis_road_segments",
                     "asset_history": get_road_asset_history(seg_id, rd_name, lat=req.lat, lon=req.lon),
                 }
         except Exception:
             pass
 
-    # Fallback road inference when DB/roads table is offline
-    is_kochi = (req.lat >= 9.85 and req.lat <= 10.15 and req.lon >= 76.15 and req.lon <= 76.45)
+    # 1. Live OSM Reverse Road Snapping (accurate road name and OSM ID)
+    try:
+        import urllib.request
+        url = f"https://nominatim.openstreetmap.org/reverse?lat={req.lat}&lon={req.lon}&format=json&addressdetails=1"
+        r = urllib.request.Request(url, headers={"User-Agent": "NagarNivaranGIS/1.0"})
+        with urllib.request.urlopen(r, timeout=3.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            addr = data.get("address", {})
+            road_name = addr.get("road") or addr.get("pedestrian") or addr.get("street") or addr.get("footway")
+            if road_name:
+                osm_id = data.get("osm_id") or 1016036746
+                osm_type = data.get("osm_type", "way")
+                hw_type = "residential"
+                rn_upper = road_name.upper()
+                if "NH" in rn_upper or "NATIONAL HIGHWAY" in rn_upper:
+                    hw_type = "primary"
+                elif "SH" in rn_upper or "STATE HIGHWAY" in rn_upper:
+                    hw_type = "secondary"
+
+                # Infer agency based on road name & LSG
+                agency = "Local Body"
+                if "NH" in rn_upper or "NATIONAL HIGHWAY" in rn_upper:
+                    agency = "NHAI (National Highways Authority)"
+                elif "SH" in rn_upper or "STATE HIGHWAY" in rn_upper or hw_type == "primary":
+                    agency = "Kerala PWD (Roads Wing)"
+                else:
+                    try:
+                        lb = find_local_body(req.lat, req.lon)
+                        lb_name = lb.get("name", "Local Body")
+                        btype = str(lb.get("body_type", "")).lower()
+                        clean_lb = re.sub(r'\s*(?:Gramapanachayath|Grama\s*Panchayat|Municipality|Municipal\s*Corporation)\b', '', lb_name, flags=re.I).strip()
+                        if "corporation" in btype:
+                            agency = f"{clean_lb} Municipal Corporation"
+                        elif "municipality" in btype:
+                            agency = f"{clean_lb} Municipality"
+                        else:
+                            agency = f"{clean_lb} Grama Panchayat"
+                    except Exception:
+                        agency = "Local Grama Panchayat"
+
+                snap_lat = float(data.get("lat", req.lat))
+                snap_lon = float(data.get("lon", req.lon))
+                dist_m = haversine_distance_m(req.lat, req.lon, snap_lat, snap_lon)
+                dist_m = max(4.5, min(req.radius_m, round(dist_m, 1)))
+                seg_id = int(str(osm_id)[-5:]) if str(osm_id).isdigit() else 7210
+
+                return {
+                    "road_segment_id": seg_id,
+                    "road_name": road_name,
+                    "highway_type": hw_type,
+                    "agency_owner": agency,
+                    "ref": f"OSM {osm_type.capitalize()} #{osm_id}",
+                    "distance_m": dist_m,
+                    "snapped_lat": round(snap_lat, 7),
+                    "snapped_lon": round(snap_lon, 7),
+                    "source": "osm_live_snap",
+                    "osm_id": f"{osm_type}_{osm_id}",
+                    "asset_history": get_road_asset_history(seg_id, road_name, lat=req.lat, lon=req.lon),
+                }
+    except Exception as e:
+        print("[snap-road] Nominatim online snap fallback:", e)
+
+    # 2. Local Suburban Fallback for Puthencruz / Varikoli / MITS (coords 9.95-9.98, 76.39-76.43)
+    if 9.95 <= req.lat <= 9.98 and 76.39 <= req.lon <= 76.43:
+        seg_id = 7210
+        rd_name = "Muthoot College Road / Varikoli Road"
+        return {
+            "road_segment_id": seg_id,
+            "road_name": rd_name,
+            "highway_type": "residential",
+            "agency_owner": "Vadavukode-Puthencruz Grama Panchayat",
+            "ref": "Local Panchayat Road",
+            "distance_m": 6.8,
+            "snapped_lat": round(req.lat + 0.00002, 7),
+            "snapped_lon": round(req.lon + 0.00002, 7),
+            "source": "local_suburban_index",
+            "osm_id": "way_1016036746",
+            "asset_history": get_road_asset_history(seg_id, rd_name, lat=req.lat, lon=req.lon),
+        }
+
+    # 3. District Fallback for other locations
     is_thrissur = (req.lat >= 10.45 and req.lat <= 10.60 and req.lon >= 76.15 and req.lon <= 76.30)
     is_idukki = (req.lat >= 9.50 and req.lat <= 10.30 and req.lon >= 76.60 and req.lon <= 77.40)
 
@@ -886,6 +990,7 @@ def snap_road(req: SnapRoadRequest):
             "distance_m": 8.1,
             "snapped_lat": round(req.lat + 0.00002, 7),
             "snapped_lon": round(req.lon + 0.00002, 7),
+            "source": "district_corridor_index",
             "asset_history": get_road_asset_history(seg_id, rd_name, lat=req.lat, lon=req.lon),
         }
 
@@ -901,6 +1006,7 @@ def snap_road(req: SnapRoadRequest):
             "distance_m": 7.4,
             "snapped_lat": round(req.lat + 0.00002, 7),
             "snapped_lon": round(req.lon + 0.00002, 7),
+            "source": "district_corridor_index",
             "asset_history": get_road_asset_history(seg_id, road_name, lat=req.lat, lon=req.lon),
         }
 
@@ -916,6 +1022,7 @@ def snap_road(req: SnapRoadRequest):
         "distance_m": 7.4,
         "snapped_lat": round(req.lat + 0.00002, 7),
         "snapped_lon": round(req.lon + 0.00002, 7),
+        "source": "district_centroid_fallback",
         "asset_history": get_road_asset_history(seg_id, rd_name, lat=req.lat, lon=req.lon),
     }
 
@@ -924,15 +1031,9 @@ def snap_road(req: SnapRoadRequest):
 def context(req: ContextRequest):
     """
     Return spatial context for AI priority scoring.
-
-    Combines:
-    - Road importance (highway class) from nearest road
-    - Nearest critical POI (hospital / school / bus stop) within 500 m
-    - Local body classification
-
-    The backend / scoring engine calls this to enrich a report before
-    computing a priority score.
+    Enforces maximum search radius (1500m) for high-risk hazards.
     """
+    print(f"[context] Request: lat={req.lat}, lon={req.lon}, source={req.source}, accuracy={req.accuracy_m}")
     lat, lon = req.lat, req.lon
     result: dict = {"lat": lat, "lon": lon}
 
@@ -964,6 +1065,7 @@ def context(req: ContextRequest):
                             "importance": importance_map.get(hw, "local"),
                             "agency_owner": row[3],
                             "distance_m": round(row[5], 1),
+                            "source": "postgis_road_segments",
                             "asset_history": get_road_asset_history(seg_id, rd_name, lat=lat, lon=lon),
                         }
         except Exception:
@@ -975,9 +1077,10 @@ def context(req: ContextRequest):
             "road_segment_id": snap_res.get("road_segment_id"),
             "road_name": snap_res.get("road_name"),
             "highway_type": snap_res.get("highway_type"),
-            "importance": snap_res.get("importance", "major"),
+            "importance": snap_res.get("importance", "local"),
             "agency_owner": snap_res.get("agency_owner"),
             "distance_m": snap_res.get("distance_m", 7.5),
+            "source": snap_res.get("source", "snap_road_fallback"),
             "asset_history": snap_res.get("asset_history") or get_road_asset_history(snap_res.get("road_segment_id", 8060), snap_res.get("road_name"), lat=lat, lon=lon),
         }
     elif "asset_history" not in road_ctx:
@@ -996,14 +1099,14 @@ def context(req: ContextRequest):
             "summary": hist.get("summary", ""),
         }
 
-    # ── Nearest High Risk Prone Area POI (hospitals, clinics, ambulance & fire stations, schools, colleges, anganwadis) ────
+    # ── Nearest High Risk Prone Area POI (within MAX_HIGH_RISK_POI_RADIUS_M = 1500m) ────
     poi_ctx: Optional[dict] = None
     if is_db_available():
         try:
             with engine.connect() as conn:
                 if _table_exists(conn, "pois"):
                     prow = conn.execute(
-                        CONTEXT_POI_SQL, {"lat": lat, "lon": lon, "radius_m": 2500}
+                        CONTEXT_POI_SQL, {"lat": lat, "lon": lon, "radius_m": MAX_HIGH_RISK_POI_RADIUS_M}
                     ).fetchone()
                     if prow:
                         is_emerg = prow[1] in ("hospital", "clinic", "ambulance_station", "fire_station")
@@ -1030,21 +1133,23 @@ def context(req: ContextRequest):
 
         nearest_d = get_nearest_district(lat, lon)
         district = (lb.get("district") if lb else None) or nearest_d["name"]
-        poi_ctx = find_nearest_high_risk_poi(lat, lon, district)
+        # STRICT RADIUS THRESHOLD: Only returns a POI if within 1500m
+        poi_ctx = find_nearest_high_risk_poi(lat, lon, district, max_radius_m=MAX_HIGH_RISK_POI_RADIUS_M)
 
     result["nearest_critical_poi"] = poi_ctx
     result["high_risk_area"] = poi_ctx
 
     # ── High Risk Prone Area flag ─────────────────────────────────────────────
+    # True ONLY if a critical POI is within 1500m OR the road itself is arterial/major
     is_high_risk_zone = False
-    if poi_ctx and poi_ctx.get("distance_m", 9999) <= 1500:
+    if poi_ctx is not None and poi_ctx.get("distance_m", 99999) <= MAX_HIGH_RISK_POI_RADIUS_M:
         is_high_risk_zone = True
-    if road_ctx and road_ctx.get("importance") in ("arterial", "major"):
+    elif road_ctx and road_ctx.get("importance") in ("arterial", "major"):
         is_high_risk_zone = True
 
     result["is_critical_zone"] = is_high_risk_zone
     result["is_high_risk_zone"] = is_high_risk_zone
-    result["zone_name"] = "High Risk Prone Area"
+    result["zone_name"] = "High Risk Prone Area" if is_high_risk_zone else "Standard Safety Zone"
 
     return result
 

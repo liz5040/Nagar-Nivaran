@@ -78,6 +78,8 @@ export interface GISRoadContext {
   snapped_lat?: number | null;
   snapped_lon?: number | null;
   asset_history?: RoadAssetHistory | null;
+  source?: string | null;
+  osm_id?: string | number | null;
 }
 
 export interface GISCriticalPOI {
@@ -110,10 +112,13 @@ export interface GISContextResult {
 export interface GISJurisdictionResult {
   local_body?: string;
   local_body_ml?: string;
+  local_body_source?: string;
   body_type?: string;
   lsgi_code?: string;
   district?: string;
   ward?: GISWard | string | null;
+  ward_source?: 'polygon' | 'centroid_index' | 'reverse_geocode' | 'fallback' | string | null;
+  ward_distance_m?: number | null;
   locality?: string;
   formatted_address?: string;
   road?: GISRoadContext | null;
@@ -122,6 +127,8 @@ export interface GISJurisdictionResult {
   asset_history?: RoadAssetHistory | null;
   is_critical_zone?: boolean;
   is_high_risk_zone?: boolean;
+  gps_accuracy_m?: number | null;
+  gps_source?: 'photo_exif' | 'browser_gps' | 'preset' | 'ip_fallback' | string | null;
 }
 
 export interface HotspotClusterProps {
