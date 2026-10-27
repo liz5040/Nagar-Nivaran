@@ -1189,16 +1189,19 @@ function InboxTab({
       total: scopedReports.length,
       pending: scopedReports.filter((r) => !r.stage || r.stage === 'REPORTED' || r.stage === 'AI_VERIFIED' || r.stage === 'ROUTED').length,
       active: scopedReports.filter((r) => r.stage === 'ASSIGNED' || r.stage === 'IN_PROGRESS').length,
-      resolved: scopedReports.filter((r) => r.stage === 'RESOLVED').length,
-      critical: scopedReports.filter((r) => getSeverity(r) === 'CRITICAL' || getSeverity(r) === 'HIGH').length,
+      resolved: scopedReports.filter((r) => r.stage === 'RESOLVED' || Boolean(r.citizenConfirmed)).length,
+      critical: scopedReports.filter((r) => r.stage !== 'RESOLVED' && !r.citizenConfirmed && (getSeverity(r) === 'CRITICAL' || getSeverity(r) === 'HIGH')).length,
       conflicts: scopedReports.filter((r) => r.stage === 'CONFLICT' || r.conflictFlag).length,
     };
   }, [scopedReports]);
 
-  // Urgent priority cases
+  // Urgent priority cases needing prompt action (unresolved critical, reopened, or conflict)
   const urgentCases = useMemo(() => {
     return scopedReports.filter(
-      (r) => getSeverity(r) === 'CRITICAL' || r.stage === 'REOPENED' || r.citizenReopened || r.stage === 'CONFLICT'
+      (r) =>
+        r.stage !== 'RESOLVED' &&
+        !r.citizenConfirmed &&
+        (getSeverity(r) === 'CRITICAL' || r.stage === 'REOPENED' || r.citizenReopened || r.stage === 'CONFLICT')
     ).slice(0, 3);
   }, [scopedReports]);
 
