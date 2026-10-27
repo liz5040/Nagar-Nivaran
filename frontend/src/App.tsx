@@ -8,6 +8,10 @@ import AuthorityLoginPage from './components/AuthorityLoginPage';
 import AuthorityDashboardPage from './components/AuthorityDashboardPage';
 import PortalGatewayPage from './components/PortalGatewayPage';
 import CitizenLoginPage from './components/CitizenLoginPage';
+import AboutPage from './components/AboutPage';
+import HowItWorksPage from './components/HowItWorksPage';
+import FAQsPage from './components/FAQsPage';
+import ContactPage from './components/ContactPage';
 import { syncQueuedReports, recoverStuckSyncs } from './lib/offlineQueue';
 import { getCurrentOfficer } from './lib/authService';
 import { getCurrentCitizen, seedResolvedDemoReport } from './lib/citizenAuthService';
@@ -22,13 +26,18 @@ export type View =
   | 'hotspots'
   | 'citizen-login'
   | 'authority-login'
-  | 'authority-dashboard';
+  | 'authority-dashboard'
+  | 'about'
+  | 'how-it-works'
+  | 'faqs'
+  | 'contact';
 
 function App() {
   const [view, setView] = useState<View>('gateway');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [officer, setOfficer] = useState<OfficerUser | null>(() => getCurrentOfficer());
   const [citizen, setCitizen] = useState<CitizenUser | null>(() => getCurrentCitizen());
+  const [_gatewaySection, setGatewaySection] = useState<string>('home');
 
   useEffect(() => {
     recoverStuckSyncs();
@@ -75,12 +84,32 @@ function App() {
     return <PortalGatewayPage setView={setView} officer={officer} citizen={citizen} isOnline={isOnline} />;
   }
 
-  // ──── 2. Official Authority Login ────
+  // ──── 2. About Page ────
+  if (view === 'about') {
+    return <AboutPage setView={setView} setGatewaySection={setGatewaySection} />;
+  }
+
+  // ──── 3. How It Works Page ────
+  if (view === 'how-it-works') {
+    return <HowItWorksPage setView={setView} setGatewaySection={setGatewaySection} />;
+  }
+
+  // ──── 4. FAQs Page ────
+  if (view === 'faqs') {
+    return <FAQsPage setView={setView} setGatewaySection={setGatewaySection} />;
+  }
+
+  // ──── 5. Contact Page ────
+  if (view === 'contact') {
+    return <ContactPage setView={setView} setGatewaySection={setGatewaySection} />;
+  }
+
+  // ──── 6. Official Authority Login ────
   if (view === 'authority-login') {
     return <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />;
   }
 
-  // ──── 3. Dedicated Authority Dashboard ────
+  // ──── 7. Dedicated Authority Dashboard ────
   if (view === 'authority-dashboard') {
     if (officer) {
       return (
@@ -97,12 +126,12 @@ function App() {
     return <AuthorityLoginPage setView={setView} onLoginSuccess={(off) => setOfficer(off)} />;
   }
 
-  // ──── 4. Citizen Login / Register Page ────
+  // ──── 8. Citizen Login / Register Page ────
   if (view === 'citizen-login') {
     return <CitizenLoginPage setView={setView} onLoginSuccess={(c) => setCitizen(c)} />;
   }
 
-  // ──── 5. Public Citizen PWA App (Citizen Layout & Menus) ────
+  // ──── 9. Public Citizen PWA App (Citizen Layout & Menus) ────
   return (
     <Layout view={view} setView={setView} isOnline={isOnline} citizen={citizen} setCitizen={setCitizen}>
       <div key={view} className="view-wrapper">
