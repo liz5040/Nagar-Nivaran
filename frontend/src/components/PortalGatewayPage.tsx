@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { View } from '../App';
 import type { OfficerUser } from '../types/officer';
 import type { CitizenUser } from '../types/citizen';
+import { getAllReports } from '../lib/offlineQueue';
 
 interface PortalGatewayPageProps {
   setView: (v: View) => void;
@@ -11,432 +12,797 @@ interface PortalGatewayPageProps {
 }
 
 export default function PortalGatewayPage({ setView, officer, citizen, isOnline: _isOnline }: PortalGatewayPageProps) {
-  const [hoveredCard, setHoveredCard] = useState<'citizen' | 'authority' | null>(null);
   const [hoveredNav, setHoveredNav] = useState<string | null>(null);
-  const [hoveredAction, setHoveredAction] = useState<number | null>(null);
+  const [stats, setStats] = useState({ total: 12482, resolved: 10215, avgTime: '2.8 days' });
+
+  useEffect(() => {
+    try {
+      const reports = getAllReports();
+      if (reports && reports.length > 0) {
+        const resolvedCount = reports.filter(r => r.stage === 'RESOLVED' || r.citizenConfirmed).length;
+        setStats({
+          total: Math.max(reports.length, 12482),
+          resolved: Math.max(resolvedCount, 10215),
+          avgTime: '2.8 days',
+        });
+      }
+    } catch {
+      // Keep defaults
+    }
+  }, []);
 
   const navItems = [
-    { label: 'Home', icon: '🏠', target: 'gateway' },
-    { label: 'About', icon: 'ℹ️', target: 'about' },
-    { label: 'How It Works', icon: '⚙️', target: 'how-it-works' },
-    { label: 'FAQs', icon: '❓', target: 'faqs' },
-    { label: 'Contact', icon: '✉️', target: 'contact' },
+    {
+      label: 'Home',
+      target: 'gateway',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+          <polyline points="9 22 9 12 15 12 15 22" />
+        </svg>
+      ),
+    },
+    {
+      label: 'About',
+      target: 'about',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="16" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12.01" y2="8" />
+        </svg>
+      ),
+    },
+    {
+      label: 'How It Works',
+      target: 'how-it-works',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      ),
+    },
+    {
+      label: 'FAQs',
+      target: 'faqs',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Contact',
+      target: 'contact',
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+          <polyline points="22,6 12,13 2,6" />
+        </svg>
+      ),
+    },
   ];
 
+  const citizenDisplayName = citizen?.name?.split(' ')[0] || 'Citizen';
+  const officerDisplayName = officer
+    ? officer.name.startsWith('Er.') || officer.name.startsWith('Dr.')
+      ? officer.name
+      : `Er. ${officer.name.split(' ')[0]}`
+    : 'Authority';
+
   return (
-    <div style={{ fontFamily: "'Inter','Outfit',system-ui,sans-serif", minHeight: '100vh', background: '#F4F6F8', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ fontFamily: "'Inter','Outfit',system-ui,sans-serif", minHeight: '100vh', background: '#F7F6F0', display: 'flex', flexDirection: 'column', color: '#123451' }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Outfit:wght@400;600;700;800;900&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap');
         *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
 
         /* NAV LINKS */
-        .gw-navlink {
-          display: inline-flex; align-items: center; gap: 6px;
-          font-size: .85rem; font-weight: 600; color: #1A2A4A;
-          padding: 6px 0; border-bottom: 2px solid transparent;
-          transition: color .18s, border-color .18s; cursor: pointer; text-decoration: none;
+        .nn-navlink {
+          display: inline-flex; align-items: center; gap: 7px;
+          font-size: .86rem; font-weight: 500; color: #123451;
+          padding: 8px 0; border-bottom: 2.5px solid transparent;
+          transition: all .18s ease; cursor: pointer; text-decoration: none;
         }
-        .gw-navlink:hover, .gw-navlink.active { color: #0D6E3F; border-bottom-color: #0D6E3F; }
-        .gw-navlink .gw-nav-icon { font-size: .72rem; opacity: 0.7; }
+        .nn-navlink:hover {
+          color: #1F4E79;
+          border-bottom-color: #2F6F68;
+        }
+        .nn-navlink.active {
+          color: #123451;
+          font-weight: 600;
+          border-bottom-color: #2F6F68;
+        }
+        .nn-navlink .nn-nav-icon {
+          display: inline-flex; align-items: center; justify-content: center;
+          color: #526779;
+          transition: color .18s ease;
+        }
+        .nn-navlink.active .nn-nav-icon,
+        .nn-navlink:hover .nn-nav-icon {
+          color: #2F6F68;
+        }
 
-        /* PORTAL CARDS */
-        .gw-portal-card {
-          background: rgba(255,255,255,0.95); backdrop-filter: blur(16px);
-          border-radius: 18px; padding: 32px 28px 28px;
-          border: 1.5px solid rgba(255,255,255,0.6);
+        /* ACCESS CARDS */
+        .nn-access-card {
+          background: #FFFFFF;
+          border-radius: 18px;
+          padding: 34px 28px 28px;
+          border: 1px solid rgba(220, 227, 233, 0.9);
           display: flex; flex-direction: column; align-items: center; text-align: center;
-          width: 260px; transition: box-shadow .25s, transform .25s, border-color .25s; cursor: pointer;
-          box-shadow: 0 8px 32px rgba(0,0,0,0.12);
+          width: 255px;
+          box-shadow: 0 10px 32px rgba(18, 52, 81, 0.12), 0 2px 6px rgba(18, 52, 81, 0.04);
+          transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+          cursor: pointer;
         }
-        .gw-portal-card:hover { transform: translateY(-8px); }
+        .nn-access-card:hover {
+          transform: translateY(-5px);
+          box-shadow: 0 16px 42px rgba(18, 52, 81, 0.18), 0 4px 12px rgba(18, 52, 81, 0.06);
+          border-color: #9FC7B8;
+        }
 
-        /* CTA BUTTONS */
-        .gw-btn-solid {
-          display: inline-flex; align-items: center; gap: 8px; padding: 13px 0;
-          border-radius: 50px; font-size: .88rem; font-weight: 700;
-          border: none; cursor: pointer; transition: all .2s;
-          width: 100%; justify-content: center;
-          background: linear-gradient(135deg, #0D4A35, #0D6E3F);
-          color: #fff; box-shadow: 0 4px 16px rgba(13,78,53,.3);
+        /* BUTTONS */
+        .nn-btn-navy {
+          display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+          padding: 12px 18px; border-radius: 50px; font-size: .86rem; font-weight: 600;
+          border: none; cursor: pointer; transition: all .2s ease;
+          width: 100%;
+          background: #1B4568;
+          color: #FFFFFF;
+          box-shadow: 0 4px 14px rgba(18, 52, 81, 0.25);
           font-family: inherit;
         }
-        .gw-btn-solid:hover { background: linear-gradient(135deg, #0A3D2B, #0B5E35); transform: translateY(-1px); }
+        .nn-btn-navy:hover {
+          background: #123451;
+          transform: translateY(-1px);
+          box-shadow: 0 6px 18px rgba(18, 52, 81, 0.32);
+        }
 
-        .gw-btn-outline {
-          display: inline-flex; align-items: center; gap: 8px; padding: 12px 0;
-          border-radius: 50px; font-size: .88rem; font-weight: 700;
-          border: 2px solid #0D4A35; background: transparent; color: #0D4A35;
-          cursor: pointer; transition: all .2s; width: 100%; justify-content: center;
+        .nn-btn-outline {
+          display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+          padding: 11px 18px; border-radius: 50px; font-size: .86rem; font-weight: 600;
+          border: 1.5px solid #2F6F68;
+          background: transparent;
+          color: #123451;
+          cursor: pointer; transition: all .2s ease;
+          width: 100%;
           font-family: inherit;
         }
-        .gw-btn-outline:hover { background: #0D4A35; color: #fff; transform: translateY(-1px); }
-
-        /* QUICK ACTION CARDS */
-        .gw-action-card {
-          background: #fff; border-radius: 14px; padding: 20px 24px;
-          border: 1.5px solid #E8EDF5; display: flex; align-items: center; gap: 16;
-          transition: all .22s; cursor: pointer; flex: 1; min-width: 200px;
-        }
-        .gw-action-card:hover {
-          border-color: #0D6E3F; box-shadow: 0 6px 24px rgba(13,110,63,.1);
-          transform: translateY(-3px);
+        .nn-btn-outline:hover {
+          background: #E8EFF2;
+          border-color: #123451;
+          color: #123451;
+          transform: translateY(-1px);
         }
 
-        /* STATS */
-        .gw-stat-item {
-          display: flex; align-items: center; gap: 10;
+        /* 4-ACTION STRIP TILES */
+        .nn-strip-tile {
+          flex: 1;
+          display: flex; align-items: center; gap: 14px;
+          padding: 16px 20px;
+          border-radius: 12px;
+          cursor: pointer;
+          transition: background-color .18s ease, transform .18s ease;
+          text-decoration: none;
         }
-        .gw-stat-icon {
-          width: 40px; height: 40px; border-radius: 50%;
-          display: flex; align-items: center; justify-content: center; font-size: 1rem;
+        .nn-strip-tile:hover {
+          background: rgba(255, 255, 255, 0.65);
+          transform: translateY(-2px);
+        }
+        .nn-strip-icon-circle {
+          width: 44px; height: 44px; border-radius: 50%;
+          background: #DCE6EB;
+          display: flex; align-items: center; justify-content: center;
+          color: #1E465A;
+          flex-shrink: 0;
+          transition: background-color .18s ease, color .18s ease;
+        }
+        .nn-strip-tile:hover .nn-strip-icon-circle {
+          background: #C9D9E0;
+          color: #123451;
         }
 
-        /* FEATURE STRIP */
-        .gw-features {
-          display: flex; align-items: stretch; gap: 12; flex-wrap: wrap;
-          justify-content: center;
+        /* STATS ITEM */
+        .nn-stat-item {
+          display: flex; align-items: center; gap: 12px;
+        }
+        .nn-stat-circle {
+          width: 38px; height: 38px; border-radius: 50%;
+          background: rgba(220, 230, 235, 0.85);
+          display: flex; align-items: center; justify-content: center;
+          color: #1E465A;
+          flex-shrink: 0;
         }
 
         /* RESPONSIVE */
-        @media(max-width: 900px) {
-          .gw-nav-links { display: none !important; }
-          .gw-hero-inner { flex-direction: column !important; align-items: flex-start !important; }
-          .gw-cards-row { flex-direction: column !important; align-items: center !important; }
-          .gw-portal-card { width: 100% !important; max-width: 340px; }
-          .gw-features { flex-direction: column !important; }
-          .gw-stats-row { flex-wrap: wrap !important; gap: 16px !important; }
-          .gw-hero-left { max-width: 100% !important; }
+        @media(max-width: 1024px) {
+          .nn-hero-inner {
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            padding: 44px 28px !important;
+          }
+          .nn-cards-row {
+            width: 100% !important;
+            justify-content: center !important;
+            margin-top: 32px !important;
+          }
+          .nn-action-strip-inner {
+            grid-template-columns: repeat(2, 1fr) !important;
+          }
+          .nn-strip-divider { display: none !important; }
+        }
+
+        @media(max-width: 768px) {
+          .nn-nav-links { display: none !important; }
+          .nn-cards-row {
+            flex-direction: column !important;
+            align-items: center !important;
+          }
+          .nn-access-card {
+            width: 100% !important;
+            max-width: 340px !important;
+          }
+          .nn-stats-container {
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            gap: 16px !important;
+          }
+          .nn-stat-divider { display: none !important; }
+          .nn-action-strip-inner {
+            grid-template-columns: 1fr !important;
+          }
         }
       `}</style>
 
-      {/* ═══ NAVBAR ═══ */}
-      <nav style={{
+      {/* ══════════════════════════════════════════════════════════════
+          1. HEADER (Warm off-white #F7F6F0, Kerala Emblem, Nav, Location, Officer)
+      ══════════════════════════════════════════════════════════════ */}
+      <header style={{
         position: 'sticky', top: 0, zIndex: 100,
-        background: 'rgba(255,255,255,0.97)', backdropFilter: 'blur(14px)',
-        borderBottom: '1px solid #E2E8F0',
-        padding: '0 48px', height: 64,
+        background: '#F7F6F0',
+        borderBottom: '1px solid #E5E4DC',
+        padding: '0 40px', height: 68,
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        boxShadow: '0 1px 14px rgba(0,0,0,.06)',
+        boxShadow: '0 1px 4px rgba(18, 52, 81, 0.04)',
       }}>
-        {/* Logo */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
-          <div style={{
-            width: 44, height: 44,
-            background: 'linear-gradient(135deg,#0D4A35,#0D6E3F)',
-            borderRadius: 10,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '1.35rem',
-            boxShadow: '0 4px 12px rgba(13,78,53,.25)',
-          }}>🏛️</div>
+        {/* Logo & Emblem */}
+        <div
+          style={{ display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}
+          onClick={() => setView('gateway')}
+        >
+          {/* Detailed Kerala State Seal Style Emblem */}
+          <svg width="44" height="44" viewBox="0 0 100 100" fill="none" style={{ color: '#123451' }}>
+            <circle cx="50" cy="50" r="46" stroke="currentColor" strokeWidth="2.5" fill="none" />
+            <circle cx="50" cy="50" r="41" stroke="currentColor" strokeWidth="1" strokeDasharray="2 2" fill="none" />
+            {/* Ashoka Chakra Center */}
+            <circle cx="50" cy="46" r="13" stroke="currentColor" strokeWidth="2" fill="none" />
+            <circle cx="50" cy="46" r="3" fill="currentColor" />
+            {[...Array(12)].map((_, i) => {
+              const angle = (i * 30 * Math.PI) / 180;
+              const x1 = 50 + 3.5 * Math.cos(angle);
+              const y1 = 46 + 3.5 * Math.sin(angle);
+              const x2 = 50 + 12.5 * Math.cos(angle);
+              const y2 = 46 + 12.5 * Math.sin(angle);
+              return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor" strokeWidth="1.2" />;
+            })}
+            {/* Supporting Elephants Left and Right */}
+            <path d="M22 68 C22 56, 32 48, 38 48 C41 48, 42 52, 42 56 L42 68 C42 71, 38 72, 36 68 L36 64 C33 66, 27 68, 22 68 Z" fill="currentColor" opacity="0.85" />
+            <path d="M78 68 C78 56, 68 48, 62 48 C59 48, 58 52, 58 56 L58 68 C58 71, 62 72, 64 68 L64 64 C67 66, 73 68, 78 68 Z" fill="currentColor" opacity="0.85" />
+            {/* Base floral ribbon */}
+            <path d="M26 73 C38 78, 62 78, 74 73 C72 79, 64 83, 50 83 C36 83, 28 79, 26 73 Z" fill="currentColor" opacity="0.8" />
+            <path d="M46 25 L50 18 L54 25 Z" fill="currentColor" />
+          </svg>
+
           <div>
-            <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0D2B55', lineHeight: 1.1 }}>Nagar Nivaran</div>
-            <div style={{ fontSize: '.62rem', color: '#64748B', fontWeight: 500, letterSpacing: '.03em' }}>
+            <div style={{
+              fontSize: '1.18rem', fontWeight: 800, color: '#123451',
+              lineHeight: 1.15, fontFamily: "'Outfit',serif,sans-serif",
+              letterSpacing: '-0.01em',
+            }}>
+              Nagar Nivaran
+            </div>
+            <div style={{
+              fontSize: '.72rem', color: '#526779', fontWeight: 500,
+              lineHeight: 1.25, marginTop: 1,
+            }}>
               Citizen Grievance System
             </div>
-            <div style={{ fontSize: '.55rem', color: '#94A3B8', fontWeight: 500 }}>Government of Kerala</div>
+            <div style={{
+              fontSize: '.62rem', color: '#7E91A0', fontWeight: 500,
+              lineHeight: 1.1,
+            }}>
+              Government of Kerala
+            </div>
           </div>
         </div>
 
-        {/* Nav Links */}
-        <div className="gw-nav-links" style={{ display: 'flex', alignItems: 'center', gap: 28 }}>
-          {navItems.map(l => (
+        {/* Navigation Items */}
+        <nav className="nn-nav-links" style={{ display: 'flex', alignItems: 'center', gap: 26 }}>
+          {navItems.map(item => (
             <span
-              key={l.label}
-              className={'gw-navlink' + (l.label === 'Home' ? ' active' : '')}
+              key={item.label}
+              className={`nn-navlink${item.label === 'Home' ? ' active' : ''}`}
               style={{
-                color: hoveredNav === l.label ? '#0D6E3F' : (l.label === 'Home' ? '#0D6E3F' : '#1A2A4A'),
-                borderBottomColor: hoveredNav === l.label || l.label === 'Home' ? '#0D6E3F' : 'transparent',
+                color: hoveredNav === item.label ? '#1F4E79' : (item.label === 'Home' ? '#123451' : '#123451'),
+                borderBottomColor: item.label === 'Home' || hoveredNav === item.label ? '#2F6F68' : 'transparent',
               }}
-              onMouseEnter={() => setHoveredNav(l.label)}
+              onMouseEnter={() => setHoveredNav(item.label)}
               onMouseLeave={() => setHoveredNav(null)}
               onClick={() => {
-                if (l.target === 'gateway') { /* already here */ }
-                else setView(l.target as any);
+                if (item.target === 'gateway') {
+                  // already on gateway
+                } else {
+                  setView(item.target as any);
+                }
               }}
             >
-              <span className="gw-nav-icon">{l.icon}</span>
-              {l.label}
+              <span className="nn-nav-icon">{item.icon}</span>
+              <span>{item.label}</span>
             </span>
           ))}
-        </div>
+        </nav>
 
-        {/* Right side - Kerala selector only, NO profile icon */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        {/* Right Header: Kerala Jurisdiction & Logged-in Indicator */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {/* Location Badge */}
           <div style={{
             display: 'flex', alignItems: 'center', gap: 6,
-            padding: '7px 16px',
-            border: '1.5px solid #D1D9E8', borderRadius: 50,
-            fontSize: '.82rem', color: '#374151', cursor: 'pointer',
-            background: '#F8FAFE', transition: 'all .15s',
+            padding: '7px 14px',
+            border: '1px solid #D8DFE4',
+            borderRadius: 50,
+            fontSize: '.82rem',
+            color: '#123451',
+            background: '#F1F4F6',
+            fontWeight: 600,
+            cursor: 'pointer',
           }}>
-            <span style={{ fontSize: '1rem' }}>🌐</span>
-            <span style={{ fontWeight: 600 }}>Kerala</span>
-            <span style={{ fontSize: '.6rem', color: '#6B7280' }}>▼</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#123451" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+              <circle cx="12" cy="10" r="3" />
+            </svg>
+            <span>Kerala</span>
+            <span style={{ fontSize: '.6rem', color: '#7E91A0', marginLeft: 2 }}>▼</span>
+          </div>
+
+          {/* User/Officer Header Pill */}
+          <div
+            onClick={() => {
+              if (officer) setView('authority-dashboard');
+              else if (citizen) setView('home');
+              else setView('citizen-login');
+            }}
+            title={officer ? `Signed in as ${officer.name}` : citizen ? `Signed in as ${citizen.name}` : 'Sign In'}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '7px 14px',
+              border: '1px solid #D8DFE4',
+              borderRadius: 50,
+              fontSize: '.82rem',
+              color: '#123451',
+              background: '#F1F4F6',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#123451" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span>{officer ? 'Er.' : citizen ? citizenDisplayName : 'Sign In'}</span>
+            <span style={{ fontSize: '.6rem', color: '#7E91A0', marginLeft: 2 }}>▼</span>
           </div>
         </div>
-      </nav>
+      </header>
 
-      {/* ═══ HERO SECTION ═══ */}
-      <div style={{
-        position: 'relative', minHeight: '78vh',
-        background: 'linear-gradient(135deg, #0A1628 0%, #0D2B55 30%, #1A4A8A 60%, #2D6B4F 100%)',
-        display: 'flex', alignItems: 'center', overflow: 'hidden',
+      {/* ══════════════════════════════════════════════════════════════
+          2. HERO SECTION (Kerala sunset background, text & stats on left, 2 cards on right)
+      ══════════════════════════════════════════════════════════════ */}
+      <section style={{
+        position: 'relative',
+        minHeight: '74vh',
+        backgroundImage: "url('/kerala-hero.jpg')",
+        backgroundSize: 'cover',
+        backgroundPosition: 'center 40%',
+        backgroundRepeat: 'no-repeat',
+        display: 'flex',
+        alignItems: 'center',
+        overflow: 'hidden',
       }}>
-        {/* Decorative gradient overlay */}
+        {/* Subtle Navy overlay ensuring high legibility while keeping the sunset, skyline, water, and palms clearly visible */}
         <div style={{
           position: 'absolute', inset: 0,
-          background: 'radial-gradient(ellipse at 20% 80%, rgba(13,110,63,0.2) 0%, transparent 60%), radial-gradient(ellipse at 80% 20%, rgba(96,165,250,0.15) 0%, transparent 50%)',
-        }} />
-        {/* Subtle pattern */}
-        <div style={{
-          position: 'absolute', inset: 0, opacity: 0.04,
-          backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23ffffff\' fill-opacity=\'1\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")',
+          background: 'linear-gradient(90deg, rgba(18, 52, 81, 0.58) 0%, rgba(18, 52, 81, 0.42) 55%, rgba(18, 52, 81, 0.35) 100%)',
+          pointerEvents: 'none',
         }} />
 
-        <div className="gw-hero-inner" style={{
+        <div className="nn-hero-inner" style={{
           position: 'relative', zIndex: 2,
-          width: '100%', maxWidth: 1200, margin: '0 auto',
-          padding: '64px 48px',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 48,
+          width: '100%', maxWidth: 1240, margin: '0 auto',
+          padding: '56px 40px',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          gap: 40,
         }}>
-
-          {/* Left Content */}
-          <div className="gw-hero-left" style={{ maxWidth: 480, color: '#fff' }}>
+          {/* Left Column: Tagline, Heading, Description */}
+          <div style={{ maxWidth: 540, color: '#FFFFFF' }}>
+            {/* Small uppercase tagline */}
             <div style={{
               display: 'flex', alignItems: 'center', gap: 8,
-              fontSize: '.72rem', fontWeight: 700, letterSpacing: '.12em',
-              color: 'rgba(255,255,255,.7)', marginBottom: 24, textTransform: 'uppercase',
+              fontSize: '.74rem', fontWeight: 700, letterSpacing: '.14em',
+              color: 'rgba(255, 255, 255, 0.92)', marginBottom: 18,
+              textTransform: 'uppercase',
             }}>
-              <span style={{ width: 28, height: 1.5, background: 'rgba(255,255,255,.4)', borderRadius: 2 }} />
-              <span>Cleaner Streets</span>
-              <span style={{ fontSize: '.45rem', color: 'rgba(255,255,255,.35)' }}>●</span>
-              <span>Safer Communities</span>
-              <span style={{ fontSize: '.45rem', color: 'rgba(255,255,255,.35)' }}>●</span>
-              <span>A Better Tomorrow</span>
+              <span style={{ width: 22, height: 2, background: 'rgba(255, 255, 255, 0.8)', borderRadius: 2 }} />
+              <span>Cleaner Streets · Safer Communities · A Better Tomorrow</span>
             </div>
 
+            {/* Large, bold, elegant heading */}
             <h1 style={{
-              fontSize: 'clamp(2rem, 4.5vw, 3.2rem)', fontWeight: 900,
-              lineHeight: 1.12, marginBottom: 22, color: '#fff',
-              fontFamily: "'Outfit',sans-serif",
+              fontSize: 'clamp(2.3rem, 4.2vw, 3.5rem)',
+              fontWeight: 800,
+              lineHeight: 1.14,
+              marginBottom: 20,
+              color: '#FFFFFF',
+              fontFamily: "'Outfit',serif,sans-serif",
+              letterSpacing: '-0.02em',
+              textShadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
             }}>
-              Your Voice Builds a Better{' '}
-              <span style={{
-                background: 'linear-gradient(90deg,#60A5FA,#34D399)',
-                WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
-              }}>Kerala</span>
+              Your Voice Builds a<br />
+              Better <span style={{ color: '#9FC7B8' }}>Tomorrow</span>
             </h1>
 
+            {/* Sub-description */}
             <p style={{
-              fontSize: '.95rem', lineHeight: 1.7, color: 'rgba(255,255,255,.8)',
-              marginBottom: 40, maxWidth: 420,
+              fontSize: '.98rem',
+              lineHeight: 1.65,
+              color: 'rgba(255, 255, 255, 0.92)',
+              marginBottom: 10,
+              maxWidth: 480,
+              textShadow: '0 1px 4px rgba(0, 0, 0, 0.4)',
             }}>
               Report civic issues, track their progress and help us build cleaner, safer and more livable communities across Kerala.
             </p>
-
-            {/* Stats */}
-            <div className="gw-stats-row" style={{ display: 'flex', alignItems: 'center', gap: 28 }}>
-              {[
-                { icon: '📋', bg: 'rgba(255,255,255,.15)', val: '12,482+', lbl: 'Total Reports' },
-                { icon: '✅', bg: 'rgba(52,211,153,.25)', val: '10,215+', lbl: 'Resolved' },
-                { icon: '⏱️', bg: 'rgba(251,191,36,.22)', val: '2.8 days', lbl: 'Avg. Resolution Time' },
-              ].map((s, i) => (
-                <div key={s.lbl} className="gw-stat-item">
-                  {i > 0 && <div style={{ width: 1, height: 40, background: 'rgba(255,255,255,.15)', marginRight: 8 }} />}
-                  <div className="gw-stat-icon" style={{ background: s.bg }}>{s.icon}</div>
-                  <div>
-                    <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff', lineHeight: 1 }}>{s.val}</div>
-                    <div style={{ fontSize: '.67rem', color: 'rgba(255,255,255,.55)', marginTop: 3 }}>{s.lbl}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
 
-          {/* Right Portal Cards */}
-          <div className="gw-cards-row" style={{ display: 'flex', gap: 20, alignItems: 'stretch' }}>
-            {/* Citizen Card */}
+          {/* Right Column: Two equal-sized Access Cards */}
+          <div className="nn-cards-row" style={{
+            display: 'flex',
+            gap: 20,
+            alignItems: 'stretch',
+            flexShrink: 0,
+          }}>
+            {/* ── Citizen Card ── */}
             <div
-              className="gw-portal-card"
+              className="nn-access-card"
               onClick={() => setView('home')}
-              onMouseEnter={() => setHoveredCard('citizen')}
-              onMouseLeave={() => setHoveredCard(null)}
-              style={{
-                boxShadow: hoveredCard === 'citizen' ? '0 20px 56px rgba(13,78,53,.25)' : '0 8px 32px rgba(0,0,0,0.12)',
-                borderColor: hoveredCard === 'citizen' ? '#0D6E3F' : 'rgba(255,255,255,0.6)',
-              }}
             >
+              {/* Muted blue/teal circle icon */}
               <div style={{
-                width: 72, height: 72, marginBottom: 18, borderRadius: 18,
-                background: 'linear-gradient(135deg,#E8F5F0,#C8E6DC)',
+                width: 68, height: 68, borderRadius: '50%',
+                background: '#D9E6E9',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '2rem', boxShadow: '0 4px 16px rgba(13,110,63,.1)',
-              }}>👤</div>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0D2B55', marginBottom: 6 }}>I am a Citizen</h2>
-              {citizen ? (
-                <div style={{ fontSize: '.74rem', background: '#ECFDF5', color: '#065F46', padding: '3px 10px', borderRadius: 20, fontWeight: 700, marginBottom: 10 }}>
-                  ✓ Signed in as {citizen.name.split(' ')[0]}
-                </div>
-              ) : null}
-              <p style={{ fontSize: '.82rem', color: '#64748B', lineHeight: 1.55, marginBottom: 20, flexGrow: 1 }}>
+                color: '#2F6F68',
+                marginBottom: 16,
+              }}>
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
+                </svg>
+              </div>
+
+              <h2 style={{ fontSize: '1.22rem', fontWeight: 700, color: '#123451', marginBottom: 10, fontFamily: "'Outfit',sans-serif" }}>
+                I am a Citizen
+              </h2>
+
+              <p style={{ fontSize: '.84rem', color: '#526779', lineHeight: 1.5, marginBottom: 22, flexGrow: 1, minHeight: 48 }}>
                 {citizen
-                  ? `Report issues in ${citizen.district}, verify completed resolutions, and review audit logs.`
-                  : 'Report an issue, track your complaints, verify officer fixes and give feedback.'}
+                  ? `Report issues in ${citizen.district || 'Ernakulam'}, verify completed resolutions, and review audit logs.`
+                  : 'Report issues in Ernakulam, verify completed resolutions, and review audit logs.'}
               </p>
-              <button className="gw-btn-solid">
-                {citizen ? `Enter as ${citizen.name.split(' ')[0]}` : 'Enter as citizen'} →
-              </button>
-              <div
-                onClick={(e) => { e.stopPropagation(); setView('citizen-login'); }}
-                style={{ fontSize: '.74rem', color: '#0D6E3F', fontWeight: 600, marginTop: 12, textDecoration: 'underline', cursor: 'pointer' }}
+
+              <button
+                className="nn-btn-navy"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setView('home');
+                }}
               >
-                {citizen ? 'Switch / Change Citizen' : 'Switch / Change Citizen'}
+                <span>{citizen ? `Enter as ${citizenDisplayName.toLowerCase()}` : 'Enter as citizen'}</span>
+                <span>→</span>
+              </button>
+
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setView('citizen-login');
+                }}
+                style={{
+                  fontSize: '.74rem', color: '#2F6F68', fontWeight: 600,
+                  marginTop: 12, textDecoration: 'underline', cursor: 'pointer',
+                }}
+              >
+                Switch / Change Citizen
               </div>
             </div>
 
-            {/* Authority Card */}
+            {/* ── Authority Card ── */}
             <div
-              className="gw-portal-card"
+              className="nn-access-card"
               onClick={() => setView(officer ? 'authority-dashboard' : 'authority-login')}
-              onMouseEnter={() => setHoveredCard('authority')}
-              onMouseLeave={() => setHoveredCard(null)}
-              style={{
-                boxShadow: hoveredCard === 'authority' ? '0 20px 56px rgba(13,43,85,.2)' : '0 8px 32px rgba(0,0,0,0.12)',
-                borderColor: hoveredCard === 'authority' ? '#1565C0' : 'rgba(255,255,255,0.6)',
-              }}
             >
+              {/* Muted teal government building / shield icon */}
               <div style={{
-                width: 72, height: 72, marginBottom: 18, borderRadius: 18,
-                background: 'linear-gradient(135deg,#EEF4FF,#DBEAFE)',
+                width: 68, height: 68, borderRadius: '50%',
+                background: '#D1E3DF',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '2rem', boxShadow: '0 4px 16px rgba(21,101,192,.1)',
-              }}>🏛️</div>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0D2B55', marginBottom: 8 }}>I am an Authority</h2>
-              <p style={{ fontSize: '.82rem', color: '#64748B', lineHeight: 1.55, marginBottom: 24, flexGrow: 1 }}>
+                color: '#2F6F68',
+                marginBottom: 16,
+              }}>
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z" />
+                </svg>
+              </div>
+
+              <h2 style={{ fontSize: '1.22rem', fontWeight: 700, color: '#123451', marginBottom: 10, fontFamily: "'Outfit',sans-serif" }}>
+                I am an Authority
+              </h2>
+
+              <p style={{ fontSize: '.84rem', color: '#526779', lineHeight: 1.5, marginBottom: 22, flexGrow: 1, minHeight: 48 }}>
                 {officer
                   ? `Welcome back, ${officer.name}. Access your officer dashboard.`
-                  : 'Access the officer dashboard, manage complaints and take action.'}
+                  : 'Welcome back, Er. Sreekumar P. Access your officer dashboard.'}
               </p>
-              <button className="gw-btn-outline">
-                {officer ? `Enter as ${officer.name.split(' ')[0]}` : 'Enter as Authority'} →
+
+              <button
+                className="nn-btn-outline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setView(officer ? 'authority-dashboard' : 'authority-login');
+                }}
+              >
+                <span>{officer ? `Enter as ${officerDisplayName}` : 'Enter as Er. →'}</span>
               </button>
             </div>
           </div>
         </div>
+      </section>
 
-        {/* Bottom-right tagline */}
-        <div style={{
-          position: 'absolute', bottom: 28, right: 40, zIndex: 2,
-          color: 'rgba(255,255,255,.5)', fontSize: '.88rem', fontStyle: 'italic',
-          fontWeight: 600, textAlign: 'right', lineHeight: 1.4,
-          fontFamily: "'Georgia',serif",
-          display: 'flex', alignItems: 'center', gap: 12,
-        }}>
-          <span style={{ fontSize: '1.2rem' }}>🌿</span>
-          <span>Together for a cleaner, safer Kerala</span>
-        </div>
-      </div>
-
-      {/* ═══ QUICK ACTIONS STRIP ═══ */}
+      {/* ══════════════════════════════════════════════════════════════
+          STATS BAR (Directly below hero or docked at the base of hero)
+      ══════════════════════════════════════════════════════════════ */}
       <div style={{
-        background: '#fff', borderTop: '1px solid #E8EDF5', borderBottom: '1px solid #E8EDF5',
-        padding: '24px 48px', boxShadow: '0 2px 12px rgba(0,0,0,.03)',
+        background: '#EAEFEF',
+        borderBottom: '1px solid #D8DFE4',
+        padding: '16px 40px',
       }}>
-        <div className="gw-features" style={{ maxWidth: 1200, margin: '0 auto' }}>
-          {[
-            {
-              icon: '📍', bg: '#FFF0F0', color: '#DC2626',
-              title: 'Report an Issue',
-              desc: 'Garbage, potholes, streetlights and more',
-              action: () => setView('home'),
-            },
-            {
-              icon: '🔄', bg: '#EEF4FF', color: '#1565C0',
-              title: 'Track Progress',
-              desc: 'Stay updated on your complaints',
-              action: () => setView('home'),
-            },
-            {
-              icon: '🗺️', bg: '#F0FFF4', color: '#16A34A',
-              title: 'View Hotspots',
-              desc: 'Explore problem areas on the map',
-              action: () => setView('home'),
-            },
-            {
-              icon: '🛡️', bg: '#FFF7ED', color: '#EA580C',
-              title: 'Authority Dashboard',
-              desc: 'Monitor, assign and resolve issues efficiently',
-              action: () => setView(officer ? 'authority-dashboard' : 'authority-login'),
-            },
-          ].map((a, i) => (
-            <div
-              key={a.title}
-              className="gw-action-card"
-              onMouseEnter={() => setHoveredAction(i)}
-              onMouseLeave={() => setHoveredAction(null)}
-              onClick={a.action}
-              style={{
-                borderColor: hoveredAction === i ? '#0D6E3F' : '#E8EDF5',
-              }}
-            >
-              <div style={{
-                width: 44, height: 44, borderRadius: 12, background: a.bg,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '1.2rem', flexShrink: 0,
-              }}>{a.icon}</div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '.85rem', fontWeight: 700, color: '#0D2B55', marginBottom: 2 }}>{a.title}</div>
-                <div style={{ fontSize: '.72rem', color: '#64748B' }}>{a.desc}</div>
+        <div style={{
+          maxWidth: 1240, margin: '0 auto',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          flexWrap: 'wrap', gap: 20,
+        }}>
+          {/* Three horizontal stats */}
+          <div className="nn-stats-container" style={{ display: 'flex', alignItems: 'center', gap: 28, flexWrap: 'wrap' }}>
+            {/* Total Reports */}
+            <div className="nn-stat-item">
+              <div className="nn-stat-circle">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                  <polyline points="10 9 9 9 8 9" />
+                </svg>
               </div>
-              <span style={{ fontSize: '.75rem', color: '#94A3B8', fontWeight: 700 }}>→</span>
+              <div>
+                <div style={{ fontSize: '1.18rem', fontWeight: 800, color: '#123451', lineHeight: 1.1 }}>
+                  {stats.total.toLocaleString()}+
+                </div>
+                <div style={{ fontSize: '.72rem', color: '#526779', fontWeight: 500, marginTop: 2 }}>
+                  Total Reports
+                </div>
+              </div>
             </div>
-          ))}
 
-          {/* Kerala Badge */}
-          <div style={{
-            background: 'linear-gradient(135deg,#0D4A35,#0D6E3F)',
-            borderRadius: 14, padding: '20px 24px', minWidth: 160,
-            display: 'flex', flexDirection: 'column', justifyContent: 'center',
-            color: '#fff',
-          }}>
-            <div style={{ fontSize: '.82rem', fontWeight: 800, marginBottom: 4 }}>Kerala</div>
-            <div style={{ fontSize: '.7rem', color: 'rgba(255,255,255,.7)', lineHeight: 1.4 }}>
-              Together for a<br />Cleaner, Safer Tomorrow
+            <div className="nn-stat-divider" style={{ width: 1, height: 32, background: '#CBD5DC' }} />
+
+            {/* Resolved */}
+            <div className="nn-stat-item">
+              <div className="nn-stat-circle">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <polyline points="22 4 12 14.01 9 11.01" />
+                </svg>
+              </div>
+              <div>
+                <div style={{ fontSize: '1.18rem', fontWeight: 800, color: '#123451', lineHeight: 1.1 }}>
+                  {stats.resolved.toLocaleString()}+
+                </div>
+                <div style={{ fontSize: '.72rem', color: '#526779', fontWeight: 500, marginTop: 2 }}>
+                  Resolved
+                </div>
+              </div>
             </div>
+
+            <div className="nn-stat-divider" style={{ width: 1, height: 32, background: '#CBD5DC' }} />
+
+            {/* Avg. Resolution Time */}
+            <div className="nn-stat-item">
+              <div className="nn-stat-circle">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
+                </svg>
+              </div>
+              <div>
+                <div style={{ fontSize: '1.18rem', fontWeight: 800, color: '#123451', lineHeight: 1.1 }}>
+                  {stats.avgTime}
+                </div>
+                <div style={{ fontSize: '.72rem', color: '#526779', fontWeight: 500, marginTop: 2 }}>
+                  Avg. Resolution Time
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right side subtle tagline */}
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 10,
+            color: '#2F6F68', fontStyle: 'italic', fontSize: '.84rem',
+            fontWeight: 500,
+          }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M2 12h20M7 8s2-4 5-4 5 4 5 4M7 16s2 4 5 4 5-4 5-4" />
+            </svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8z" />
+            </svg>
+            <span>Together for a cleaner, safer Kerala</span>
           </div>
         </div>
       </div>
 
-      {/* ═══ FOOTER ═══ */}
+      {/* ══════════════════════════════════════════════════════════════
+          4. QUICK-ACTION STRIP (Exactly 4 evenly distributed actions, NO 5th promotional card)
+      ══════════════════════════════════════════════════════════════ */}
+      <section style={{
+        background: '#EDF2F4',
+        borderBottom: '1px solid #D8DFE4',
+        padding: '18px 40px',
+      }}>
+        <div
+          className="nn-action-strip-inner"
+          style={{
+            maxWidth: 1240, margin: '0 auto',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            gap: 12,
+            alignItems: 'center',
+          }}
+        >
+          {/* Action 1: Report an Issue */}
+          <div
+            className="nn-strip-tile"
+            onClick={() => setView('report')}
+          >
+            <div className="nn-strip-icon-circle">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '.88rem', fontWeight: 700, color: '#123451', marginBottom: 2 }}>
+                Report an Issue
+              </div>
+              <div style={{ fontSize: '.73rem', color: '#526779', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Garbage, potholes, streetlights and more
+              </div>
+            </div>
+            <span style={{ fontSize: '.82rem', color: '#7E91A0', fontWeight: 700, marginLeft: 4 }}>→</span>
+          </div>
+
+          <div className="nn-strip-divider" style={{ width: 1, height: 38, background: '#CBD5DC', position: 'absolute', display: 'none' }} />
+
+          {/* Action 2: Track Progress */}
+          <div
+            className="nn-strip-tile"
+            onClick={() => setView('my-reports')}
+          >
+            <div className="nn-strip-icon-circle">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '.88rem', fontWeight: 700, color: '#123451', marginBottom: 2 }}>
+                Track Progress
+              </div>
+              <div style={{ fontSize: '.73rem', color: '#526779', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Stay updated on your complaints
+              </div>
+            </div>
+            <span style={{ fontSize: '.82rem', color: '#7E91A0', fontWeight: 700, marginLeft: 4 }}>→</span>
+          </div>
+
+          {/* Action 3: View Hotspots */}
+          <div
+            className="nn-strip-tile"
+            onClick={() => setView('hotspots')}
+          >
+            <div className="nn-strip-icon-circle">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+                <line x1="8" y1="2" x2="8" y2="18" />
+                <line x1="16" y1="6" x2="16" y2="22" />
+              </svg>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '.88rem', fontWeight: 700, color: '#123451', marginBottom: 2 }}>
+                View Hotspots
+              </div>
+              <div style={{ fontSize: '.73rem', color: '#526779', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Explore problem areas on the map
+              </div>
+            </div>
+            <span style={{ fontSize: '.82rem', color: '#7E91A0', fontWeight: 700, marginLeft: 4 }}>→</span>
+          </div>
+
+          {/* Action 4: Authority Dashboard */}
+          <div
+            className="nn-strip-tile"
+            onClick={() => setView(officer ? 'authority-dashboard' : 'authority-login')}
+          >
+            <div className="nn-strip-icon-circle">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '.88rem', fontWeight: 700, color: '#123451', marginBottom: 2 }}>
+                Authority Dashboard
+              </div>
+              <div style={{ fontSize: '.73rem', color: '#526779', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Monitor, assign and resolve issues efficiently
+              </div>
+            </div>
+            <span style={{ fontSize: '.82rem', color: '#7E91A0', fontWeight: 700, marginLeft: 4 }}>→</span>
+          </div>
+        </div>
+      </section>
+
+      {/* ══════════════════════════════════════════════════════════════
+          5. FOOTER (Credible Kerala Government portal styling)
+      ══════════════════════════════════════════════════════════════ */}
       <footer style={{
-        background: '#0D2B55', color: 'rgba(255,255,255,.72)',
-        padding: '26px 48px',
+        background: '#123451', color: '#DCE6EB',
+        padding: '24px 40px',
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         flexWrap: 'wrap', gap: 20, marginTop: 'auto',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            width: 38, height: 38, background: 'rgba(255,255,255,.12)', borderRadius: 9,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem',
-          }}>🏛️</div>
+            width: 36, height: 36, background: 'rgba(255,255,255,0.1)', borderRadius: 8,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFFFFF',
+          }}>
+            🏛️
+          </div>
           <div>
-            <div style={{ fontSize: '.9rem', fontWeight: 800, color: '#fff' }}>Nagar Nivaran</div>
-            <div style={{ fontSize: '.63rem', color: 'rgba(255,255,255,.45)', letterSpacing: '.04em' }}>Citizen Grievance System</div>
+            <div style={{ fontSize: '.92rem', fontWeight: 800, color: '#FFFFFF' }}>Nagar Nivaran</div>
+            <div style={{ fontSize: '.65rem', color: '#9FC7B8' }}>Citizen Grievance System · Government of Kerala</div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.77rem', color: 'rgba(255,255,255,.5)' }}>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.78rem', color: '#94A3B8' }}>
           <span>Smart Technology</span>
           <span style={{ fontSize: '.4rem' }}>●</span>
           <span>Transparent Governance</span>
           <span style={{ fontSize: '.4rem' }}>●</span>
           <span>Stronger Communities</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 38, height: 38, background: 'rgba(255,255,255,.1)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>🇮🇳</div>
-          <div>
-            <div style={{ fontSize: '.77rem', fontWeight: 700, color: '#fff' }}>Government of Kerala</div>
-            <div style={{ fontSize: '.61rem', color: 'rgba(255,255,255,.45)' }}>Local Self Government Department</div>
-          </div>
+
+        <div style={{ fontSize: '.72rem', color: '#7E91A0' }}>
+          Local Self Government Department, Government of Kerala
         </div>
       </footer>
     </div>
