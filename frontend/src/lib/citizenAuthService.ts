@@ -111,9 +111,9 @@ export function reopenComplaint(
 /** Ensure sample report exists so citizen can test resolution verification */
 export function seedResolvedDemoReport(citizen: CitizenUser): void {
   const reports = getAllReports();
-  const existing = reports.find((r) => r.stage === 'RESOLVED');
+  const existing = reports.find((r) => r.id === 'demo-resolved-report-01');
   if (existing) {
-    if (!existing.citizenId) {
+    if (existing.citizenId !== citizen.id) {
       existing.citizenId = citizen.id;
       existing.citizenName = citizen.name;
       existing.citizenPhone = citizen.phone;
@@ -178,7 +178,9 @@ export function seedResolvedDemoReport(citizen: CitizenUser): void {
         potholes_before: 1,
         potholes_after: 0,
         similarity_score: 0.94,
+        required_similarity: 0.85,
         potholes_cleared: true,
+        location_matched: true,
       },
     },
     audit: [

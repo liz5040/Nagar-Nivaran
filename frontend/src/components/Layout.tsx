@@ -22,8 +22,8 @@ interface LayoutProps {
 const NAV = [
   { id: 'home' as View,       icon: '⊞',  label: 'Dashboard' },
   { id: 'report' as View,     icon: '📋', label: 'File a Complaint' },
-  { id: 'my-reports' as View, icon: '📄', label: 'My Complaints' },
-  { id: 'hotspots' as View,   icon: '📍', label: 'Track Complaint' },
+  { id: 'my-reports' as View, icon: '🔎', label: 'Track Complaints' },
+  { id: 'hotspots' as View,   icon: '🗺️', label: 'Civic Hotspots Radar' },
 ];
 
 export default function Layout({ view, setView, isOnline, citizen, setCitizen, children }: LayoutProps) {

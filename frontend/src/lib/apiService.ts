@@ -1,4 +1,4 @@
-﻿/**
+/**
  * apiService.ts
  * Centralized client for the Nagar Nivaran Core Backend API (port 8080).
  * All calls go through the Vite dev-proxy /api -> http://localhost:8080
@@ -171,8 +171,9 @@ export async function submitReportToBackend(report: ReportSchema): Promise<Backe
   if (report.location?.longitude != null) {
     formData.append('lng', String(report.location.longitude));
   }
-  if (report.location?.accuracy != null) {
-    formData.append('location_accuracy_m', String(report.location.accuracy));
+  const locAccuracy = (report.location as any)?.accuracy;
+  if (locAccuracy != null) {
+    formData.append('location_accuracy_m', String(locAccuracy));
   }
 
   const phone = localStorage.getItem('nagar-nivaran:user-phone');

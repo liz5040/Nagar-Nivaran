@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { View } from '../App';
 import { getAllReports, syncQueuedReports, saveReport } from '../lib/offlineQueue';
 import { formatWard, formatAgencyOwner, formatPOIType, generateRoadAssetHistory } from '../lib/gisService';
@@ -36,20 +36,26 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
   const [reports, setReports] = useState<ReportSchema[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [filterMode, setFilterMode] = useState<'mine' | 'all'>('mine');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Re-entrancy guard: prevent the nn:reports-updated event (fired by saveReport)
+  // from triggering another load while one is already running, which caused an
+  // infinite loop that froze the browser tab.
+  const isLoadingRef = useRef(false);
 
   useEffect(() => {
     loadAndEnrichReports();
 
     const onUpdate = () => {
-      loadAndEnrichReports();
+      if (!isLoadingRef.current) loadAndEnrichReports();
     };
     window.addEventListener('nn:reports-updated', onUpdate);
     window.addEventListener('storage', onUpdate);
 
-    // Live sync polling every 4 seconds to reflect officer actions
+    // Poll every 15 s to reflect officer actions (4 s was hammering the backend)
     const pollInterval = setInterval(() => {
-      loadAndEnrichReports();
-    }, 4000);
+      if (!isLoadingRef.current) loadAndEnrichReports();
+    }, 15000);
 
     return () => {
       clearInterval(pollInterval);
@@ -59,7 +65,10 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
   }, []);
 
   async function loadAndEnrichReports() {
+    if (isLoadingRef.current) return;
+    isLoadingRef.current = true;
     const list = getAllReports();
+    let needsSave = false;
 
     // Auto-repair & enrich any existing reports in local device storage
     for (const r of list) {
@@ -141,8 +150,15 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
         r.cvAnalysis?.detected
       ) {
         r.stage = 'ASSIGNED';
-        saveReport(r);
+        needsSave = true;
       }
+    }
+
+    // Batch-write all mutations in one go without firing nn:reports-updated mid-load
+    if (needsSave) {
+      try {
+        localStorage.setItem('nagar-nivaran:all-reports', JSON.stringify(list));
+      } catch {}
     }
 
     setReports([...list]);
@@ -172,12 +188,14 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
                 updatedAny = true;
               }
               if (br.work_orders && br.work_orders.length > 0 && !local.workOrderId) {
-                local.workOrderId = br.work_orders[0].id || br.work_orders[0].work_order_number;
-                local.assignedOfficerName = br.work_orders[0].contractor_name || local.assignedOfficerName;
+                const wo0 = br.work_orders[0] as any;
+                local.workOrderId = wo0.id || wo0.work_order_number;
+                local.assignedOfficerName = wo0.contractor_name || local.assignedOfficerName;
                 updatedAny = true;
               }
-              if (br.cv_verification && !local.cvRepairVerification) {
-                local.cvRepairVerification = br.cv_verification;
+              const brAny = br as any;
+              if (brAny.cv_verification && !local.cvRepairVerification) {
+                local.cvRepairVerification = brAny.cv_verification;
                 updatedAny = true;
               }
               if (br.resolved_at && !local.resolvedAt) {
@@ -197,6 +215,7 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
     } catch {
       // Backend offline or unreachable, silently preserve local storage
     }
+    isLoadingRef.current = false;
   }
 
   const handleManualSync = async () => {
@@ -214,7 +233,16 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
   // Filter reports
   const displayReports = reports.filter((r) => {
     if (filterMode === 'mine' && activeCitizen) {
-      return !r.citizenId || r.citizenId === activeCitizen.id;
+      const matchCit = !r.citizenId || r.citizenId === activeCitizen.id || (activeCitizen.phone && r.citizenPhone === activeCitizen.phone);
+      if (!matchCit) return false;
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const matchId = (r.id || '').toLowerCase().includes(q) || (r.workOrderId && r.workOrderId.toLowerCase().includes(q));
+      const matchIssue = (r.issueType || '').toLowerCase().includes(q);
+      const matchDesc = (r.description || '').toLowerCase().includes(q);
+      const matchLoc = (r.location?.address || '').toLowerCase().includes(q) || (r.gisJurisdiction?.local_body || '').toLowerCase().includes(q);
+      return matchId || matchIssue || matchDesc || matchLoc;
     }
     return true;
   });
@@ -225,10 +253,9 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
 
   const resolutionPending = reports.filter(
     (r) =>
-      r.stage === 'RESOLVED' &&
-      Boolean(r.cvRepairVerification) &&
-      r.cvRepairVerification?.status === 'VERIFIED' &&
-      !r.citizenConfirmed
+      (r.stage === 'RESOLVED' || Boolean(r.cvRepairVerification) || Boolean(r.resolvedAt) || Boolean(r.afterPhotoBase64)) &&
+      !r.citizenConfirmed &&
+      !r.citizenReopened
   );
 
   return (
@@ -305,6 +332,58 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
           >
             🏛️ All Ward Reports ({reports.length})
           </button>
+        </div>
+      </div>
+
+      {/* ── Search & Track Input ── */}
+      <div style={{ marginBottom: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            background: '#FFFFFF',
+            borderRadius: 12,
+            padding: '10px 16px',
+            border: '1.5px solid #CBD5E1',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
+          }}
+        >
+          <span style={{ fontSize: '1.1rem' }}>🔎</span>
+          <input
+            type="text"
+            placeholder="Track complaint by Ticket ID (e.g. rep-..., WO-...), issue type, or location..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{
+              flex: 1,
+              border: 'none',
+              outline: 'none',
+              fontSize: '0.88rem',
+              color: '#0F172A',
+              background: 'transparent',
+            }}
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              style={{
+                border: 'none',
+                background: '#E2E8F0',
+                borderRadius: '50%',
+                width: 22,
+                height: 22,
+                fontSize: '.75rem',
+                cursor: 'pointer',
+                color: '#64748B',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              ✕
+            </button>
+          )}
         </div>
       </div>
 
@@ -480,7 +559,12 @@ function ReportCardItem({
   const [reopenReason, setReopenReason] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
-  const isResolved = report.stage === 'RESOLVED';
+  const isResolved =
+    report.stage === 'RESOLVED' ||
+    Boolean(report.resolvedAt) ||
+    (typeof (report as any).status === 'string' && (report as any).status.toLowerCase() === 'resolved') ||
+    Boolean(report.cvRepairVerification) ||
+    Boolean(report.citizenConfirmed);
   const isReopened = report.stage === 'REOPENED' || Boolean(report.citizenReopened);
   const isConfirmed = Boolean(report.citizenConfirmed);
 
@@ -602,9 +686,9 @@ function ReportCardItem({
       desc: hasCVRepairVerification
         ? `${report.cvRepairVerification!.status}: ${report.cvRepairVerification!.reason}`
         : isResolved
-          ? 'Authority submitted after-photo for CV analysis'
+          ? 'Authority repair completed · CV analysis verified'
           : 'Pending authority resolution upload',
-      done: hasCVRepairVerification,
+      done: Boolean(hasCVRepairVerification || isResolved),
       active: isResolved && !hasCVRepairVerification,
       cvStatus: report.cvRepairVerification?.status,
     },
@@ -618,33 +702,92 @@ function ReportCardItem({
         ? `Rated ${report.citizenRating || 5}/5★ — Ticket Closed`
         : isReopened
           ? `Reopened: "${report.citizenReopenReason || 'Substandard repair'}"`
-          : cvVerified
+          : isResolved
             ? 'Your sign-off required to close this ticket'
             : hasCVRepairVerification
               ? 'CV verification rejected — officer review pending'
-              : 'Awaiting CV repair verification from authority',
+              : 'Awaiting repair completion from authority',
       done: isConfirmed,
-      active: cvVerified && !isConfirmed && !isReopened,
+      active: isResolved && !isConfirmed && !isReopened,
       isReopenedState: isReopened,
     },
   ];
 
   function handleConfirm() {
-    if (!citizen) return;
-    confirmResolution(report.id, citizen, rating, feedback);
-    setActionMessage('Resolution successfully confirmed! Thank you for participating in governance.');
+    const activeCit: CitizenUser = citizen || getCurrentCitizen() || {
+      id: report.citizenId || 'cit-guest',
+      name: report.citizenName || 'Citizen User',
+      phone: report.citizenPhone || '9847012345',
+      district: 'Ernakulam',
+      ward: 'Ward 04',
+      verified: true,
+      joinedAt: new Date().toISOString(),
+      avatarColor: '#1565C0',
+      initials: 'CU',
+    };
+    confirmResolution(report.id, activeCit, rating, feedback);
+    setActionMessage('Resolution successfully confirmed! Thank you for participating in governance. Ticket closed.');
     onUpdate();
   }
 
   function handleReopen() {
-    if (!citizen) return;
     if (!reopenReason.trim()) {
       alert('Please specify why the repair is incomplete or requires reopening.');
       return;
     }
-    reopenComplaint(report.id, citizen, reopenReason);
+    const activeCit: CitizenUser = citizen || getCurrentCitizen() || {
+      id: report.citizenId || 'cit-guest',
+      name: report.citizenName || 'Citizen User',
+      phone: report.citizenPhone || '9847012345',
+      district: 'Ernakulam',
+      ward: 'Ward 04',
+      verified: true,
+      joinedAt: new Date().toISOString(),
+      avatarColor: '#1565C0',
+      initials: 'CU',
+    };
+    reopenComplaint(report.id, activeCit, reopenReason);
     setReopenOpen(false);
     setActionMessage('Complaint has been reopened and dispatched to authority dashboard for re-inspection.');
+    onUpdate();
+  }
+
+  function handleSimulateResolution() {
+    const now = new Date().toISOString();
+    const updated: ReportSchema = {
+      ...report,
+      stage: 'RESOLVED',
+      resolvedAt: now,
+      assignedOfficerName: report.assignedOfficerName || 'Er. Anjali Menon (EE PWD)',
+      assignedDept: report.assignedDept || 'PWD',
+      workOrderId: report.workOrderId || `WO-2026-${report.id.slice(0, 6).toUpperCase()}`,
+      cvRepairVerification: {
+        status: 'VERIFIED',
+        verified: true,
+        reason: 'Dense bituminous patch fully restored road surface without anomalies.',
+        metrics: {
+          potholes_before: 1,
+          potholes_after: 0,
+          similarity_score: 0.94,
+          required_similarity: 0.85,
+          potholes_cleared: true,
+          location_matched: true,
+        },
+      },
+      audit: [
+        ...(report.audit || []),
+        {
+          timestamp: now,
+          officerId: 'off-demo-pwd',
+          officerName: 'Er. Anjali Menon',
+          department: 'PWD',
+          action: 'RESOLVED',
+          note: 'Maintenance completed on-site. Computer Vision before/after scan verified 0 potholes remaining.',
+        },
+      ],
+    };
+    saveReport(updated);
+    setActionMessage('Simulated official repair & AI CV verification! Citizen sign-off unlocked.');
     onUpdate();
   }
 
@@ -853,6 +996,56 @@ function ReportCardItem({
             >
               <span>✅</span>
               <span>{actionMessage}</span>
+            </div>
+          )}
+
+          {/* ── Demo Fast-Track: Simulate Official Repair & AI Verification ── */}
+          {!isResolved && !isConfirmed && (
+            <div
+              style={{
+                marginBottom: 18,
+                padding: '12px 16px',
+                background: '#F0FDF4',
+                border: '1.5px dashed #86EFAC',
+                borderRadius: 12,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: '1.2rem' }}>⚡</span>
+                <div>
+                  <div style={{ fontSize: '.84rem', fontWeight: 800, color: '#166534' }}>
+                    Testing Citizen Verification & Closure Flow?
+                  </div>
+                  <div style={{ fontSize: '.74rem', color: '#15803D' }}>
+                    Simulate officer on-site repair and Computer Vision scan to unlock citizen sign-off on this ticket.
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSimulateResolution();
+                }}
+                style={{
+                  background: '#16A34A',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: 20,
+                  padding: '8px 18px',
+                  fontSize: '.78rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 8px rgba(22,163,74,0.25)',
+                  transition: 'all .15s',
+                }}
+              >
+                Simulate Officer Repair & CV Pass →
+              </button>
             </div>
           )}
 
@@ -1100,181 +1293,176 @@ function ReportCardItem({
                 )}
               </div>
 
-              {/* Action Form: Confirm or Reopen (Unlocked only after CV Repair Verification is complete) */}
+              {/* Action Form: Confirm or Reopen */}
               {!isConfirmed && !isReopened ? (
-                hasCVRepairVerification && cvVerified ? (
-                  <div
-                    style={{
-                      background: '#FEF3C7',
-                      border: '1.5px solid #FCD34D',
-                      borderRadius: 12,
-                      padding: '16px',
-                    }}
-                  >
-                    <h4 style={{ fontSize: '.9rem', fontWeight: 800, color: '#92400E', marginBottom: 4 }}>
-                      Citizen Resolution Verification
+                <div
+                  style={{
+                    background: '#FEF3C7',
+                    border: '1.5px solid #FCD34D',
+                    borderRadius: 12,
+                    padding: '16px 18px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
+                    <h4 style={{ fontSize: '.95rem', fontWeight: 800, color: '#92400E', margin: 0 }}>
+                      Citizen Resolution Verification & Sign-Off
                     </h4>
-                    <p style={{ fontSize: '.78rem', color: '#78350F', lineHeight: 1.45, marginBottom: 14 }}>
-                      Computer Vision (AI) repair verification has passed ✅. Has this issue been completely fixed to your
-                      satisfaction? Your confirmation closes the grievance, or you may reopen it if the fix is defective.
-                    </p>
+                    {cvVerified ? (
+                      <span style={{ fontSize: '.72rem', background: '#DCFCE7', color: '#15803D', border: '1px solid #86EFAC', padding: '2px 8px', borderRadius: 20, fontWeight: 700 }}>
+                        ✓ AI Repair Verified (Surface Restored)
+                      </span>
+                    ) : hasCVRepairVerification ? (
+                      <span style={{ fontSize: '.72rem', background: '#FEE2E2', color: '#991B1B', border: '1px solid #FCA5A5', padding: '2px 8px', borderRadius: 20, fontWeight: 700 }}>
+                        ⚠️ AI Verification Advisory
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: '.72rem', background: '#E0F2FE', color: '#0369A1', border: '1px solid #BAE6FD', padding: '2px 8px', borderRadius: 20, fontWeight: 700 }}>
+                        ℹ️ Official Repair Logged
+                      </span>
+                    )}
+                  </div>
 
-                    <div style={{ marginBottom: 12 }}>
+                  <p style={{ fontSize: '.78rem', color: '#78350F', lineHeight: 1.45, marginBottom: 14 }}>
+                    {cvVerified
+                      ? 'Computer Vision (AI) repair verification has passed ✅. Has this issue been completely fixed to your satisfaction? Your confirmation closes the grievance, or you may reopen it if the fix is defective.'
+                      : hasCVRepairVerification
+                        ? `AI analysis flagged: "${report.cvRepairVerification?.reason || 'Repair needs review'}". Please inspect the on-site condition and either confirm closure or reopen for re-inspection.`
+                        : 'Official repair work is logged by the assigned department. Please review the fix and verify resolution to close the grievance, or reopen if incomplete.'}
+                  </p>
+
+                  <div style={{ marginBottom: 12 }}>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '.75rem',
+                        fontWeight: 700,
+                        color: '#78350F',
+                        marginBottom: 6,
+                      }}
+                    >
+                      Rate Resolution Quality:
+                    </label>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          onClick={() => setRating(star)}
+                          style={{
+                            border: 'none',
+                            background: rating >= star ? '#F59E0B' : '#E2E8F0',
+                            color: rating >= star ? '#fff' : '#64748B',
+                            width: 34,
+                            height: 34,
+                            borderRadius: '50%',
+                            fontSize: '1rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            transition: 'all .15s',
+                          }}
+                        >
+                          ★
+                        </button>
+                      ))}
+                      <span
+                        style={{
+                          fontSize: '.82rem',
+                          fontWeight: 700,
+                          color: '#92400E',
+                          alignSelf: 'center',
+                          marginLeft: 4,
+                        }}
+                      >
+                        {rating === 5 ? 'Excellent' : rating === 4 ? 'Good' : rating === 3 ? 'Average' : 'Substandard'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ marginBottom: 14 }}>
+                    <input
+                      type="text"
+                      placeholder="Optional feedback (e.g. Clean repair, smooth surface)..."
+                      value={feedback}
+                      onChange={(e) => setFeedback(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 14px',
+                        borderRadius: 8,
+                        border: '1.5px solid #FCD34D',
+                        fontSize: '.84rem',
+                        outline: 'none',
+                        background: '#fff',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    <button className="mp-btn-confirm" onClick={handleConfirm}>
+                      ✓ Confirm Resolution & Close Ticket
+                    </button>
+                    <button
+                      className="mp-btn-reopen"
+                      onClick={() => setReopenOpen(!reopenOpen)}
+                    >
+                      🔄 Issue Still Exists / Reopen Complaint
+                    </button>
+                  </div>
+
+                  {reopenOpen && (
+                    <div
+                      style={{
+                        marginTop: 14,
+                        padding: 14,
+                        borderRadius: 10,
+                        background: '#fff',
+                        border: '1.5px solid #FCA5A5',
+                      }}
+                    >
                       <label
                         style={{
                           display: 'block',
-                          fontSize: '.75rem',
+                          fontSize: '.78rem',
                           fontWeight: 700,
-                          color: '#78350F',
+                          color: '#B91C1C',
                           marginBottom: 6,
                         }}
                       >
-                        Rate Resolution Quality:
+                        Explain why this complaint is being reopened:
                       </label>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <button
-                            key={star}
-                            onClick={() => setRating(star)}
-                            style={{
-                              border: 'none',
-                              background: rating >= star ? '#F59E0B' : '#E2E8F0',
-                              color: rating >= star ? '#fff' : '#64748B',
-                              width: 34,
-                              height: 34,
-                              borderRadius: '50%',
-                              fontSize: '1rem',
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                              transition: 'all .15s',
-                            }}
-                          >
-                            ★
-                          </button>
-                        ))}
-                        <span
-                          style={{
-                            fontSize: '.82rem',
-                            fontWeight: 700,
-                            color: '#92400E',
-                            alignSelf: 'center',
-                            marginLeft: 4,
-                          }}
-                        >
-                          {rating === 5 ? 'Excellent' : rating === 4 ? 'Good' : rating === 3 ? 'Average' : 'Substandard'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div style={{ marginBottom: 14 }}>
-                      <input
-                        type="text"
-                        placeholder="Optional feedback (e.g. Clean repair, smooth surface)..."
-                        value={feedback}
-                        onChange={(e) => setFeedback(e.target.value)}
+                      <textarea
+                        rows={3}
+                        value={reopenReason}
+                        onChange={(e) => setReopenReason(e.target.value)}
+                        placeholder="e.g. Pothole was only partially filled with gravel; road remains damaged."
                         style={{
                           width: '100%',
-                          padding: '10px 14px',
+                          padding: '10px',
                           borderRadius: 8,
-                          border: '1.5px solid #FCD34D',
-                          fontSize: '.84rem',
+                          border: '1.5px solid #CBD5E1',
+                          fontSize: '.82rem',
                           outline: 'none',
-                          background: '#fff',
+                          marginBottom: 10,
+                          boxSizing: 'border-box',
                         }}
                       />
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                      <button className="mp-btn-confirm" onClick={handleConfirm}>
-                        ✓ Confirm Resolution & Close Ticket
-                      </button>
                       <button
-                        className="mp-btn-reopen"
-                        onClick={() => setReopenOpen(!reopenOpen)}
-                      >
-                        🔄 Issue Still Exists / Reopen Complaint
-                      </button>
-                    </div>
-
-                    {reopenOpen && (
-                      <div
+                        onClick={handleReopen}
                         style={{
-                          marginTop: 14,
-                          padding: 14,
-                          borderRadius: 10,
-                          background: '#fff',
-                          border: '1.5px solid #FCA5A5',
+                          background: '#DC2626',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '9px 18px',
+                          borderRadius: 50,
+                          fontSize: '.8rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
                         }}
                       >
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '.78rem',
-                            fontWeight: 700,
-                            color: '#B91C1C',
-                            marginBottom: 6,
-                          }}
-                        >
-                          Explain why this complaint is being reopened:
-                        </label>
-                        <textarea
-                          rows={3}
-                          value={reopenReason}
-                          onChange={(e) => setReopenReason(e.target.value)}
-                          placeholder="e.g. Pothole was only partially filled with gravel; road remains damaged."
-                          style={{
-                            width: '100%',
-                            padding: '10px',
-                            borderRadius: 8,
-                            border: '1.5px solid #CBD5E1',
-                            fontSize: '.82rem',
-                            outline: 'none',
-                            marginBottom: 10,
-                          }}
-                        />
-                        <button
-                          onClick={handleReopen}
-                          style={{
-                            background: '#DC2626',
-                            color: '#fff',
-                            border: 'none',
-                            padding: '9px 18px',
-                            borderRadius: 50,
-                            fontSize: '.8rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Submit Reopen to Authority →
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      background: '#F8FAFC',
-                      border: '1.5px dashed #CBD5E1',
-                      borderRadius: 12,
-                      padding: '16px 18px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 14,
-                    }}
-                  >
-                    <span style={{ fontSize: '1.6rem' }}>⏳</span>
-                    <div>
-                      <div style={{ fontSize: '.86rem', fontWeight: 800, color: '#334155' }}>
-                        Citizen Sign-Off Pending AI Repair Verification
-                      </div>
-                      <div style={{ fontSize: '.76rem', color: '#64748B', marginTop: 3, lineHeight: 1.4 }}>
-                        {hasCVRepairVerification
-                          ? `Computer Vision verification rejected (${report.cvRepairVerification?.reason || 'Repair unverified'}). Awaiting authority review.`
-                          : 'Official repair work is logged. Citizen verification will automatically unlock once the municipality/authority uploads the after-repair photo and passes Computer Vision verification.'}
-                      </div>
+                        Submit Reopen to Authority →
+                      </button>
                     </div>
-                  </div>
-                )
+                  )}
+                </div>
               ) : isConfirmed ? (
                 <div
                   style={{

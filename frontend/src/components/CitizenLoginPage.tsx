@@ -422,8 +422,8 @@ export default function CitizenLoginPage({ setView, onLoginSuccess }: CitizenLog
                 </div>
 
                 {!otpSent ? (
-                  <button className="cl-btn-primary" onClick={handleSendOtp}>
-                    Send OTP Verification Code →
+                  <button className="cl-btn-primary" onClick={handleSendOtp} disabled={loading}>
+                    {loading ? 'Sending OTP...' : 'Send OTP Verification Code →'}
                   </button>
                 ) : (
                   <div
