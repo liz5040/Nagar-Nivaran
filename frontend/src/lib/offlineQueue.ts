@@ -40,18 +40,31 @@ export function getAllReports(): ReportSchema[] {
   const queue = readStorage<ReportSchema>(QUEUE_KEY);
 
   const map = new Map<string, ReportSchema>();
-  for (const r of all) map.set(r.id, r);
+  for (const r of all) {
+    // Self-heal: If citizen already confirmed resolution, stage must be RESOLVED
+    if (r.citizenConfirmed && !r.citizenReopened && r.stage !== 'RESOLVED') {
+      r.stage = 'RESOLVED';
+    }
+    map.set(r.id, r);
+  }
+
   for (const r of queue) {
     if (!map.has(r.id)) {
+      if (r.citizenConfirmed && !r.citizenReopened && r.stage !== 'RESOLVED') {
+        r.stage = 'RESOLVED';
+      }
       map.set(r.id, r);
     } else {
       const prev = map.get(r.id)!;
+      // prev (from all-reports) is the authoritative record updated by official authority/citizen workflows.
+      // Spread prev OVER r so stale queue snapshots never clobber updated stages or citizen sign-offs.
       map.set(r.id, {
-        ...prev,
         ...r,
-        // Guarantee photo is never overwritten if queue item has empty imageBase64
-        imageBase64: r.imageBase64 || prev.imageBase64 || '',
-        afterPhotoBase64: r.afterPhotoBase64 || prev.afterPhotoBase64,
+        ...prev,
+        stage: prev.citizenConfirmed && !prev.citizenReopened ? 'RESOLVED' : prev.stage || r.stage,
+        // Guarantee photos are preserved
+        imageBase64: prev.imageBase64 || r.imageBase64 || '',
+        afterPhotoBase64: prev.afterPhotoBase64 || r.afterPhotoBase64,
       });
     }
   }
@@ -62,7 +75,7 @@ export function getAllReports(): ReportSchema[] {
 }
 
 export function saveReport(report: ReportSchema): void {
-  const all = getAllReports();
+  const all = readStorage<ReportSchema>(ALL_REPORTS_KEY);
   const index = all.findIndex((r) => r.id === report.id);
   if (index >= 0) {
     all[index] = report;
@@ -70,6 +83,15 @@ export function saveReport(report: ReportSchema): void {
     all.unshift(report);
   }
   writeStorage(ALL_REPORTS_KEY, all);
+
+  // Keep queue synchronized so it never retains stale stage snapshots
+  const queue = readStorage<ReportSchema>(QUEUE_KEY);
+  const qIdx = queue.findIndex((r) => r.id === report.id);
+  if (qIdx >= 0) {
+    queue[qIdx] = { ...queue[qIdx], ...report };
+    writeStorage(QUEUE_KEY, queue);
+  }
+
   try {
     window.dispatchEvent(new CustomEvent('nn:reports-updated'));
   } catch {}

@@ -64,6 +64,7 @@ export function confirmResolution(
 
   const updated: ReportSchema = {
     ...target,
+    stage: 'RESOLVED',
     citizenConfirmed: true,
     citizenRating: rating,
     citizenFeedback: feedback,

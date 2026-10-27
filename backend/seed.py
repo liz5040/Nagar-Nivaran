@@ -1,11 +1,13 @@
+import json
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
+
 try:
-    from .models import User, Report, WorkOrder, AuditLog
+    from .models import User, Issue, IssueStatusHistory, Report, WorkOrder, AuditLog
     from .auth import hash_password
     from .config import DEMO_MODE
 except ImportError:
-    from models import User, Report, WorkOrder, AuditLog
+    from models import User, Issue, IssueStatusHistory, Report, WorkOrder, AuditLog
     from auth import hash_password
     from config import DEMO_MODE
 
@@ -64,6 +66,183 @@ DEMO_USERS = [
         "district": "Ernakulam",
         "password": "adminpassword",
         "is_demo": True,
+    },
+]
+
+DEMO_ISSUES = [
+    {
+        "id": "iss-demo-001",
+        "title": "Severe Pothole Cluster near Medical Center",
+        "description": "Deep asphalt failure on main carriageway causing severe hazard for ambulances.",
+        "category": "Roads & Public Infrastructure",
+        "issue_type": "Pothole",
+        "lat": 9.9816,
+        "lng": 76.2999,
+        "location_accuracy_m": 8.5,
+        "location_source": "gps",
+        "ward": "Ward 24 (Kaloor)",
+        "ward_id": "Ward 24",
+        "district": "Ernakulam",
+        "local_body": "Kochi Municipal Corporation",
+        "road_name": "Banerji Road",
+        "road_owner": "PWD",
+        "snap_distance_m": 4.2,
+        "is_high_risk_zone": True,
+        "nearest_poi": json.dumps({"name": "General Hospital Ernakulam", "type": "hospital", "distance_m": 85}),
+        "cv_confidence": 0.94,
+        "cv_severity_score": 0.88,
+        "cv_boxes": json.dumps([{"box": [120, 80, 410, 320], "confidence": 0.94, "label": "pothole"}]),
+        "rag_mandate_agency": "PWD",
+        "legal_basis": "Kerala Highway Protection Act 1999 Sec 14",
+        "legal_source": "PWD Maintenance Manual 2022",
+        "sla_days": 2,
+        "assigned_agency": "PWD",
+        "assigned_officer_id": "usr-demo-pwd-01",
+        "assigned_officer_name": "Er. Rajesh Kumar",
+        "routing_reason": "road_owner (PWD)",
+        "priority": "critical",
+        "base_severity": "high",
+        "final_severity": "critical",
+        "severity_reason": "General Hospital within 90m (Emergency Lifesaving Route)",
+        "status": "assigned",
+        "citizen_phone": "+91 98470 12345",
+        "reporter_name": "Aishwarya S.",
+        "transitions": [
+            {"from": None, "to": "submitted", "action": "created", "actor_id": "cit-01", "actor_name": "Aishwarya S.", "actor_role": "citizen", "hours_ago": 6, "remarks": "Citizen filed pothole report via Nagar Nivaran mobile intake."},
+            {"from": "submitted", "to": "verified", "action": "triaged", "actor_id": "system", "actor_name": "AI Triage Engine", "actor_role": "ai_engine", "hours_ago": 5.8, "remarks": "CV detected Pothole (conf 94%). GIS snapped to Banerji Road (PWD jurisdiction). RAG assigned SLA of 2 days."},
+            {"from": "verified", "to": "assigned", "action": "assigned", "actor_id": "system", "actor_name": "Dispatch Engine", "actor_role": "system", "agency": "PWD", "hours_ago": 5.5, "remarks": "Dispatched to Er. Rajesh Kumar (PWD Ernakulam Central). Severity escalated to Critical due to hospital proximity."},
+        ],
+    },
+    {
+        "id": "iss-demo-002",
+        "title": "Overflowing Commercial Waste Bin & Litter",
+        "description": "Public bin overflowing for 3 days attracting stray animals near market.",
+        "category": "Sanitation & Waste Management",
+        "issue_type": "Garbage Dump",
+        "lat": 9.9723,
+        "lng": 76.2845,
+        "location_accuracy_m": 12.0,
+        "location_source": "manual_pin",
+        "ward": "Ward 12 (Broadway)",
+        "ward_id": "Ward 12",
+        "district": "Ernakulam",
+        "local_body": "Kochi Municipal Corporation",
+        "road_name": "Broadway Market Road",
+        "road_owner": "Corporation",
+        "snap_distance_m": 6.8,
+        "is_high_risk_zone": False,
+        "cv_confidence": 0.89,
+        "cv_severity_score": 0.65,
+        "rag_mandate_agency": "LSGD",
+        "legal_basis": "Kerala Municipality Solid Waste Management Rules 2016",
+        "legal_source": "LSGD Circular No. 44/2021",
+        "sla_days": 1,
+        "assigned_agency": "LSGD",
+        "assigned_officer_id": "usr-demo-lsgd-01",
+        "assigned_officer_name": "Dr. Ananya Menon",
+        "routing_reason": "road_owner (Corporation)",
+        "priority": "medium",
+        "base_severity": "medium",
+        "final_severity": "medium",
+        "severity_reason": "Commercial hub perimeter",
+        "status": "in_progress",
+        "citizen_phone": "+91 94471 54321",
+        "reporter_name": "Rahul Menon",
+        "transitions": [
+            {"from": None, "to": "submitted", "action": "created", "actor_id": "cit-02", "actor_name": "Rahul Menon", "actor_role": "citizen", "hours_ago": 24, "remarks": "Citizen filed solid waste overflow report."},
+            {"from": "submitted", "to": "assigned", "action": "assigned", "actor_id": "system", "actor_name": "Routing Engine", "actor_role": "system", "agency": "LSGD", "hours_ago": 23, "remarks": "Assigned to LSGD Municipal Health Wing."},
+            {"from": "assigned", "to": "in_progress", "action": "work_started", "actor_id": "usr-demo-lsgd-01", "actor_name": "Dr. Ananya Menon", "actor_role": "officer", "agency": "LSGD", "hours_ago": 4, "remarks": "Waste compacting truck squad dispatched to Broadway market area."},
+        ],
+    },
+    {
+        "id": "iss-demo-003",
+        "title": "Dangling Overhead High-Tension Cable",
+        "description": "Conductor wire snapped after branch fall, dangling at pedestrian height.",
+        "category": "Electricity & Power Distribution",
+        "issue_type": "Streetlight / Electrical",
+        "lat": 9.9984,
+        "lng": 76.3120,
+        "location_accuracy_m": 5.0,
+        "location_source": "gps",
+        "ward": "Ward 31 (Palarivattom)",
+        "ward_id": "Ward 31",
+        "district": "Ernakulam",
+        "local_body": "Kochi Municipal Corporation",
+        "road_name": "Palarivattom Junction",
+        "road_owner": "KSEB",
+        "snap_distance_m": 3.1,
+        "is_high_risk_zone": True,
+        "cv_confidence": 0.91,
+        "cv_severity_score": 0.95,
+        "rag_mandate_agency": "KSEB",
+        "legal_basis": "Indian Electricity Act 2003 Sec 68",
+        "legal_source": "KSEB Safety Manual 2020",
+        "sla_days": 1,
+        "assigned_agency": "KSEB",
+        "assigned_officer_id": "usr-demo-kseb-01",
+        "assigned_officer_name": "Sri. Thomas Varghese",
+        "routing_reason": "road_owner (KSEB)",
+        "priority": "critical",
+        "base_severity": "critical",
+        "final_severity": "critical",
+        "severity_reason": "High-voltage electrocution hazard within 10m",
+        "status": "in_progress",
+        "citizen_phone": "+91 98950 99887",
+        "reporter_name": "Devika Krishnan",
+        "transitions": [
+            {"from": None, "to": "submitted", "action": "created", "actor_id": "cit-03", "actor_name": "Devika Krishnan", "actor_role": "citizen", "hours_ago": 2.5, "remarks": "Emergency complaint filed: Live conductor wire snapped across footpath."},
+            {"from": "submitted", "to": "assigned", "action": "emergency_dispatch", "actor_id": "system", "actor_name": "Emergency Engine", "actor_role": "system", "agency": "KSEB", "hours_ago": 2.2, "remarks": "Immediate safety priority: Power feeder isolated; line crew dispatched to Palarivattom."},
+            {"from": "assigned", "to": "in_progress", "action": "in_progress", "actor_id": "usr-demo-kseb-01", "actor_name": "Sri. Thomas Varghese", "actor_role": "officer", "agency": "KSEB", "hours_ago": 1.2, "remarks": "Section lineman on site isolating segment and preparing splice repair."},
+        ],
+    },
+    {
+        "id": "iss-demo-004",
+        "title": "Restored Pothole at Vyttila Mobility Hub",
+        "description": "Deep asphalt fissure repaired and re-surfaced with bitumen mix.",
+        "category": "Roads & Public Infrastructure",
+        "issue_type": "Pothole",
+        "lat": 9.9678,
+        "lng": 76.3195,
+        "location_accuracy_m": 6.0,
+        "location_source": "gps",
+        "ward": "Ward 44 (Vyttila)",
+        "ward_id": "Ward 44",
+        "district": "Ernakulam",
+        "local_body": "Kochi Municipal Corporation",
+        "road_name": "Vyttila Hub Access Road",
+        "road_owner": "PWD",
+        "snap_distance_m": 2.8,
+        "is_high_risk_zone": True,
+        "cv_confidence": 0.95,
+        "cv_severity_score": 0.85,
+        "rag_mandate_agency": "PWD",
+        "legal_basis": "Kerala Highway Protection Act 1999 Sec 14",
+        "legal_source": "PWD Maintenance Manual 2022",
+        "sla_days": 3,
+        "assigned_agency": "PWD",
+        "assigned_officer_id": "usr-demo-pwd-01",
+        "assigned_officer_name": "Er. Rajesh Kumar",
+        "routing_reason": "road_owner (PWD)",
+        "priority": "high",
+        "base_severity": "high",
+        "final_severity": "high",
+        "severity_reason": "Vyttila Hub high transit zone",
+        "status": "resolved",
+        "citizen_phone": "+91 98470 12345",
+        "reporter_name": "Aishwarya S.",
+        "resolved_by": "Er. Rajesh Kumar",
+        "repair_likelihood": 0.94,
+        "cv_repair_verified": True,
+        "citizen_confirmed": True,
+        "citizen_rating": 5,
+        "citizen_feedback": "Fast and smooth asphalt patch. Road is completely safe now.",
+        "transitions": [
+            {"from": None, "to": "submitted", "action": "created", "actor_id": "cit-01", "actor_name": "Aishwarya S.", "actor_role": "citizen", "hours_ago": 72, "remarks": "Pothole reported near Vyttila bus exit."},
+            {"from": "submitted", "to": "assigned", "action": "assigned", "actor_id": "system", "actor_name": "Routing Engine", "actor_role": "system", "agency": "PWD", "hours_ago": 70, "remarks": "Routed to PWD Central Division."},
+            {"from": "assigned", "to": "in_progress", "action": "work_order_issued", "actor_id": "usr-demo-pwd-01", "actor_name": "Er. Rajesh Kumar", "actor_role": "officer", "agency": "PWD", "hours_ago": 48, "remarks": "Work order issued to Kochi Infra Bitumen Ltd."},
+            {"from": "in_progress", "to": "resolved", "action": "resolved", "actor_id": "usr-demo-pwd-01", "actor_name": "Er. Rajesh Kumar", "actor_role": "officer", "agency": "PWD", "hours_ago": 12, "remarks": "Hot mix asphalt patching completed. After photo verified by Computer Vision (Score 0.94)."},
+            {"from": "resolved", "to": "citizen_confirmed", "action": "confirmed", "actor_id": "cit-01", "actor_name": "Aishwarya S.", "actor_role": "citizen", "hours_ago": 2, "remarks": "Citizen verified resolution and closed ticket with 5-star rating."},
+        ],
     },
 ]
 
@@ -182,7 +361,9 @@ def seed_database(db: Session):
     if not DEMO_MODE:
         return
 
-    # Seed users
+    now = datetime.now(timezone.utc)
+
+    # 1. Seed users
     for u in DEMO_USERS:
         existing = db.query(User).filter(User.email == u["email"]).first()
         if not existing:
@@ -199,10 +380,80 @@ def seed_database(db: Session):
             )
             db.add(user)
 
-    # Seed demo reports if none exist
+    # 2. Seed Issues & Status History Spine
+    issue_count = db.query(Issue).count()
+    if issue_count == 0:
+        for item in DEMO_ISSUES:
+            created_at = now - timedelta(hours=item["transitions"][0]["hours_ago"])
+            issue = Issue(
+                id=item["id"],
+                title=item["title"],
+                description=item["description"],
+                category=item.get("category", "Roads & Public Infrastructure"),
+                issue_type=item["issue_type"],
+                lat=item["lat"],
+                lng=item["lng"],
+                location_accuracy_m=item["location_accuracy_m"],
+                location_source=item["location_source"],
+                ward=item.get("ward"),
+                ward_id=item["ward_id"],
+                district=item["district"],
+                local_body=item.get("local_body"),
+                road_name=item["road_name"],
+                road_owner=item["road_owner"],
+                snap_distance_m=item.get("snap_distance_m"),
+                is_high_risk_zone=item.get("is_high_risk_zone", False),
+                nearest_poi=item.get("nearest_poi"),
+                cv_confidence=item["cv_confidence"],
+                cv_severity_score=item["cv_severity_score"],
+                cv_boxes=item.get("cv_boxes"),
+                rag_mandate_agency=item["rag_mandate_agency"],
+                legal_basis=item["legal_basis"],
+                legal_source=item["legal_source"],
+                sla_days=item["sla_days"],
+                sla_deadline=now + timedelta(days=item["sla_days"]),
+                assigned_agency=item["assigned_agency"],
+                assigned_officer_id=item.get("assigned_officer_id"),
+                assigned_officer_name=item.get("assigned_officer_name"),
+                routing_reason=item["routing_reason"],
+                priority=item.get("priority", "medium"),
+                base_severity=item["base_severity"],
+                final_severity=item["final_severity"],
+                severity_reason=item["severity_reason"],
+                status=item["status"],
+                citizen_phone=item["citizen_phone"],
+                reporter_name=item.get("reporter_name"),
+                resolved_by=item.get("resolved_by"),
+                resolved_at=now - timedelta(hours=12) if item.get("resolved_by") else None,
+                repair_likelihood=item.get("repair_likelihood"),
+                cv_repair_verified=item.get("cv_repair_verified", False),
+                citizen_confirmed=item.get("citizen_confirmed", False),
+                citizen_rating=item.get("citizen_rating"),
+                citizen_feedback=item.get("citizen_feedback"),
+                created_at=created_at,
+                updated_at=now - timedelta(hours=item["transitions"][-1]["hours_ago"]),
+            )
+            db.add(issue)
+
+            # Insert status history timeline
+            for trans in item["transitions"]:
+                history_entry = IssueStatusHistory(
+                    issue_id=item["id"],
+                    from_status=trans["from"],
+                    to_status=trans["to"],
+                    action=trans["action"],
+                    actor_id=trans["actor_id"],
+                    actor_name=trans.get("actor_name"),
+                    actor_role=trans["actor_role"],
+                    agency=trans.get("agency") or item["assigned_agency"],
+                    remarks=trans["remarks"],
+                    created_at=now - timedelta(hours=trans["hours_ago"]),
+                )
+                db.add(history_entry)
+
+    # 3. Seed demo reports if none exist (for backwards compatibility)
     report_count = db.query(Report).count()
     if report_count == 0:
-        now = datetime.now(timezone.utc)
         for r in DEMO_REPORTS:
             rep = Report(
                 id=r["id"],
@@ -235,7 +486,6 @@ def seed_database(db: Session):
             )
             db.add(rep)
 
-            # Add initial audit log
             audit = AuditLog(
                 report_id=r["id"],
                 at=now - timedelta(hours=6),
@@ -247,11 +497,11 @@ def seed_database(db: Session):
             )
             db.add(audit)
 
-            # Add sample work order for assigned report
             if r["id"] == "rep-demo-001":
                 wo = WorkOrder(
                     id="wo-demo-001",
                     report_id=r["id"],
+                    issue_id="iss-demo-001",
                     contractor_name="Kochi Infra Bitumen Works Ltd.",
                     estimated_cost=34000.0,
                     deadline=now + timedelta(days=2),

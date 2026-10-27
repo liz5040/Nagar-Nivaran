@@ -355,6 +355,15 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
     e.target.value = '';
   }
 
+  function handleRemovePhoto() {
+    setPhoto(null);
+    setPhotoURL('');
+    setCvResult(null);
+    setCvError(null);
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
+  }
+
   async function analyzePhotoWithCV(fileToAnalyze?: File | null) {
     let fileToSend = fileToAnalyze || photo;
     if (!fileToSend && photoURL) {
@@ -821,22 +830,22 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
                     overflow: 'hidden',
                     borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border)',
-                    background: '#000',
+                    background: '#0B132B',
                   }}
                 >
                   <img
                     src={photoURL}
                     alt="Preview"
-                    style={{ width: '100%', maxHeight: 340, objectFit: 'contain', display: 'block' }}
+                    style={{ width: '100%', maxHeight: 340, objectFit: 'contain', display: 'block', margin: '0 auto' }}
                   />
                 </div>
 
-                <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={openCamera}
-                    style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   >
                     <span>📸</span>
                     <span>Retake Photo</span>
@@ -845,31 +854,36 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => galleryInputRef.current?.click()}
-                    style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   >
                     <span>🖼️</span>
                     <span>Choose from Gallery</span>
                   </button>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ color: 'var(--danger)' }}
-                    onClick={() => {
-                      setPhoto(null);
-                      setPhotoURL('');
-                      setCvResult(null);
-                      setCvError(null);
-                    }}
-                  >
-                    🗑️ Remove
-                  </button>
-                  <button
-                    type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => analyzePhotoWithCV(photo)}
                     disabled={cvLoading}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   >
                     {cvLoading ? 'Scanning…' : '🤖 Run AI Verification'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRemovePhoto}
+                    style={{
+                      background: 'transparent',
+                      border: '1px solid #EF4444',
+                      color: '#EF4444',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: '6px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      marginLeft: 'auto',
+                    }}
+                  >
+                    🗑️ Remove Photo
                   </button>
                 </div>
               </div>
