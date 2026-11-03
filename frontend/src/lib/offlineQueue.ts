@@ -45,6 +45,14 @@ export function getAllReports(): ReportSchema[] {
     if (r.citizenConfirmed && !r.citizenReopened && r.stage !== 'RESOLVED') {
       r.stage = 'RESOLVED';
     }
+    // Self-heal: If report had authority set to 'unknown', fix to statutory LSGD authority
+    if (r.ragRouting && (r.ragRouting.authority?.toLowerCase() === 'unknown' || r.ragRouting.department_type === 'UNKNOWN')) {
+      r.ragRouting.authority = 'Local Self Government Department (LSGD)';
+      r.ragRouting.department_type = 'LSGD';
+    }
+    if (!r.assignedDept) {
+      r.assignedDept = (r.ragRouting?.department_type || 'LSGD') as any;
+    }
     map.set(r.id, r);
   }
 

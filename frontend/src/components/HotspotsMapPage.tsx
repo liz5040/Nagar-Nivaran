@@ -76,11 +76,11 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
         className="card"
         style={{
           background: '#FFFFFF',
-          border: '1px solid var(--border)',
-          borderRadius: 'var(--radius-xl)',
+          border: '1px solid #DCE7EF',
+          borderRadius: 16,
           padding: '24px 28px',
           marginBottom: 20,
-          boxShadow: 'var(--shadow)',
+          boxShadow: '0 2px 8px rgba(18,54,91,0.03)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
@@ -90,40 +90,48 @@ export default function HotspotsMapPage({ setView }: HotspotsMapPageProps) {
                 width: 44,
                 height: 44,
                 borderRadius: '12px',
-                background: '#F0F9FF',
-                color: '#0284C7',
+                background: '#E8F1F9',
+                color: '#1D4E78',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '1.5rem',
-                border: '1px solid #BAE6FD',
+                fontSize: '1.4rem',
+                border: '1px solid #DCE7EF',
               }}
             >
               🗺️
             </div>
             <div>
-              <div style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent)' }}>
+              <div style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#2D817A' }}>
                 Kerala Municipal Spatial Density Radar
               </div>
-              <h1 style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--text-primary)', letterSpacing: '-0.02em', margin: 0 }}>
-                Spatial Hotspots & Road Clusters
+              <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#12365B', letterSpacing: '-0.02em', margin: 0, fontFamily: "'Outfit',sans-serif" }}>
+                Civic Hotspots Radar
               </h1>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
-              className="btn btn-secondary btn-sm"
               onClick={() => loadClusters()}
               disabled={loading}
+              style={{
+                background: '#FFFFFF', border: '1.5px solid #12365B', color: '#12365B',
+                padding: '8px 16px', borderRadius: 50, fontSize: '.78rem', fontWeight: 700,
+                cursor: 'pointer', transition: 'all .16s ease',
+              }}
             >
               {loading ? 'Refreshing…' : '🔄 Refresh Hotspots'}
             </button>
             <button
-              className="btn btn-primary btn-sm"
               onClick={() => setView('report')}
+              style={{
+                background: '#12365B', border: 'none', color: '#FFFFFF',
+                padding: '9px 18px', borderRadius: 50, fontSize: '.78rem', fontWeight: 700,
+                cursor: 'pointer', transition: 'all .16s ease', boxShadow: '0 2px 8px rgba(18,54,91,0.2)',
+              }}
             >
-              + File Report
+              + File a Complaint
             </button>
           </div>
         </div>

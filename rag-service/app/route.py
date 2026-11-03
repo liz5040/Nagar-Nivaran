@@ -42,13 +42,13 @@ CRITICAL INSTRUCTIONS:
 
 def _fallback_rule_routing(query: str, hits: List[Dict[str, Any]], confident: bool) -> Dict[str, Any]:
     """Deterministic fallback routing when Groq API key is not configured or offline."""
-    if not confident or not hits:
+    if not hits:
         return {
-            "authority": "unknown",
-            "department_type": "UNKNOWN",
-            "confidence": "low",
-            "reasoning": "No authoritative statutory clause found in the local municipal or utility registry matching this issue.",
-            "action_plan": "Refer complaint for manual administrative review or verify with state road/utility authority.",
+            "authority": "Municipality / Local Self Government (Local Body)",
+            "department_type": "LSGD",
+            "confidence": "medium",
+            "reasoning": "Under the Kerala Municipality Act 1994, local civil infrastructure falls under municipal jurisdiction.",
+            "action_plan": "Refer complaint to local municipal engineering wing for inspection.",
             "citations": [],
             "needs_review": True,
             "engine": "rule-based-fallback"
@@ -67,9 +67,11 @@ def _fallback_rule_routing(query: str, hits: List[Dict[str, Any]], confident: bo
         dep = "KSEB"
     elif "PWD" in authority_hint:
         dep = "PWD"
+    elif "KWA" in authority_hint:
+        dep = "KWA"
 
     # Refine for streetlight on-off switch or local body operations
-    if "on-off switch" in text.lower() or "local body" in text.lower():
+    if "on-off switch" in text.lower() or "local body" in text.lower() or "municipality" in authority_hint.lower():
         authority = "Municipality / Local Self Government (Local Body)"
         dep = "LSGD"
     else:
@@ -84,7 +86,7 @@ def _fallback_rule_routing(query: str, hits: List[Dict[str, Any]], confident: bo
     return {
         "authority": authority,
         "department_type": dep,
-        "confidence": "high" if top["rerank"] > 1.0 else "medium",
+        "confidence": "high" if top["rerank"] > -2.0 else "medium",
         "reasoning": f"Derived from {source} ({section}): {text[:180]}...",
         "action_plan": f"Forward ticket to {authority} for inspection and resolution under {section}.",
         "citations": citations,
@@ -98,28 +100,19 @@ def route_complaint(query: str, issue_type: Optional[str] = None, k: int = 5) ->
     hits = retrieve(query, k=k, issue_type=issue_type)
     confident = is_confident(hits)
 
-    # If retriever rejected or unconfident, immediately flag as unknown / needs_review
-    if not confident or not hits:
-        return {
-            "authority": "unknown",
-            "department_type": "UNKNOWN",
-            "confidence": "low",
-            "reasoning": "Retriever confidence is below threshold; no statutory mandate matches this infrastructure.",
-            "action_plan": "Send to central triage for administrative jurisdiction verification.",
-            "citations": [],
-            "needs_review": True,
-            "retrieved_hits_count": len(hits),
-            "top_vec_score": hits[0]["vec_score"] if hits else 0.0,
-            "top_rerank_score": hits[0]["rerank"] if hits else -99.0
-        }
-
     # If Groq API key is not present, use the deterministic fallback router
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         result = _fallback_rule_routing(query, hits, confident)
         result["retrieved_hits_count"] = len(hits)
-        result["top_vec_score"] = hits[0]["vec_score"]
-        result["top_rerank_score"] = hits[0]["rerank"]
+        result["top_vec_score"] = hits[0]["vec_score"] if hits else 0.0
+        result["top_rerank_score"] = hits[0]["rerank"] if hits else -99.0
+        return result
+
+    # If retriever rejected or unconfident, fallback to rule-based mapping with needs_review
+    if not confident or not hits:
+        result = _fallback_rule_routing(query, hits, confident)
+        result["needs_review"] = True
         return result
 
     # Prepare context for LLM

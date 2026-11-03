@@ -185,7 +185,10 @@ export async function submitReportToBackend(report: ReportSchema): Promise<Backe
 
   if (report.imageBase64) {
     try {
-      const byteString = atob(report.imageBase64);
+      const cleanB64 = report.imageBase64.includes(',')
+        ? report.imageBase64.split(',')[1]
+        : report.imageBase64;
+      const byteString = atob(cleanB64);
       const arr = new Uint8Array(byteString.length);
       for (let i = 0; i < byteString.length; i++) arr[i] = byteString.charCodeAt(i);
       const blob = new Blob([arr], { type: 'image/jpeg' });

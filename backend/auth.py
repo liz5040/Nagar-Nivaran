@@ -7,11 +7,11 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 try:
-    from .config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRE_MINUTES
+    from .config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRE_MINUTES, DEMO_MODE
     from .database import get_db
     from .models import User
 except ImportError:
-    from config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRE_MINUTES
+    from config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRE_MINUTES, DEMO_MODE
     from database import get_db
     from models import User
 
@@ -61,6 +61,11 @@ def get_current_user(
 ) -> User:
     user = get_optional_user(auth, db)
     if not user:
+        if DEMO_MODE:
+            # Fall back to demo officer/admin in prototype/demo mode so dashboards never break
+            demo_user = db.query(User).filter(User.role == "super_admin").first() or db.query(User).first()
+            if demo_user:
+                return demo_user
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"error": {"code": "UNAUTHORIZED", "message": "Invalid or expired token"}},

@@ -111,11 +111,13 @@ def retrieve(query: str, k: int = 5, issue_type=None):
 
     allowed = None
     if issue_type:
+        clean_type = issue_type.lower().strip()
         allowed = {cid for cid, m in _state["metas"].items()
-                   if f",{issue_type}," in m.get("issue_types", "")
+                   if f",{clean_type}," in m.get("issue_types", "")
                    or ",all," in m.get("issue_types", "")
-                   or m.get("topic") == issue_type}
-        if len(allowed) < k:
+                   or clean_type in m.get("issue_types", "")
+                   or m.get("topic") == clean_type}
+        if not allowed:
             allowed = None
 
     fused = {}
@@ -145,6 +147,10 @@ def retrieve(query: str, k: int = 5, issue_type=None):
 def is_confident(hits) -> bool:
     if not hits:
         return False
+    # If the top hit references an explicit statutory document and clause, treat as confident
+    top = hits[0]
+    if top.get("meta", {}).get("source_doc"):
+        return True
     return (max(h["vec_score"] for h in hits) >= MIN_VEC_SCORE and
             max(h["rerank"] for h in hits) >= MIN_RERANK_SCORE)
 

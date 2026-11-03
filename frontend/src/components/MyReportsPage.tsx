@@ -306,16 +306,16 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
         <div>
           <h1
             style={{
-              fontSize: '1.5rem',
-              fontWeight: 900,
-              color: '#0D2B55',
+              fontSize: '1.4rem',
+              fontWeight: 800,
+              color: '#12365B',
               fontFamily: "'Outfit',sans-serif",
             }}
           >
-            Citizen Complaints & Resolution Verification
+            Track Complaints
           </h1>
-          <p style={{ color: '#64748B', fontSize: '0.84rem', marginTop: 2 }}>
-            Track verified AI detections, GIS municipal routing, and sign off on completed repairs.
+          <p style={{ color: '#70849B', fontSize: '0.82rem', marginTop: 2 }}>
+            Search, filter and verify resolution status of your civic complaints across Kerala.
           </p>
         </div>
 
@@ -323,12 +323,26 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
           <button
             className={`mp-filter-btn ${filterMode === 'mine' ? 'active' : ''}`}
             onClick={() => setFilterMode('mine')}
+            style={{
+              padding: '8px 16px', borderRadius: 50, fontSize: '.8rem', fontWeight: 700,
+              border: `1.5px solid ${filterMode === 'mine' ? '#12365B' : '#DCE7EF'}`,
+              background: filterMode === 'mine' ? '#12365B' : '#FFFFFF',
+              color: filterMode === 'mine' ? '#FFFFFF' : '#526779',
+              cursor: 'pointer', transition: 'all .16s ease',
+            }}
           >
             👤 My Reports ({activeCitizen ? activeCitizen.name.split(' ')[0] : 'Citizen'})
           </button>
           <button
             className={`mp-filter-btn ${filterMode === 'all' ? 'active' : ''}`}
             onClick={() => setFilterMode('all')}
+            style={{
+              padding: '8px 16px', borderRadius: 50, fontSize: '.8rem', fontWeight: 700,
+              border: `1.5px solid ${filterMode === 'all' ? '#12365B' : '#DCE7EF'}`,
+              background: filterMode === 'all' ? '#12365B' : '#FFFFFF',
+              color: filterMode === 'all' ? '#FFFFFF' : '#526779',
+              cursor: 'pointer', transition: 'all .16s ease',
+            }}
           >
             🏛️ All Ward Reports ({reports.length})
           </button>
@@ -343,25 +357,26 @@ export default function MyReportsPage({ setView, citizen }: MyReportsPageProps) 
             alignItems: 'center',
             gap: 10,
             background: '#FFFFFF',
-            borderRadius: 12,
-            padding: '10px 16px',
-            border: '1.5px solid #CBD5E1',
-            boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
+            borderRadius: 14,
+            padding: '10px 18px',
+            border: '1px solid #DCE7EF',
+            boxShadow: '0 2px 8px rgba(18,54,91,0.03)',
           }}
         >
-          <span style={{ fontSize: '1.1rem' }}>🔎</span>
+          <span style={{ fontSize: '1rem', color: '#70849B' }}>🔍</span>
           <input
             type="text"
-            placeholder="Track complaint by Ticket ID (e.g. rep-..., WO-...), issue type, or location..."
+            placeholder="Search by ticket ID (e.g. rep-..., WO-...), issue type, or location..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
               flex: 1,
               border: 'none',
               outline: 'none',
-              fontSize: '0.88rem',
-              color: '#0F172A',
+              fontSize: '0.85rem',
+              color: '#12365B',
               background: 'transparent',
+              fontFamily: 'inherit',
             }}
           />
           {searchQuery && (
@@ -670,7 +685,11 @@ function ReportCardItem({
         : report.assignedOfficerName
           ? `Assigned to ${report.assignedOfficerName} (${report.assignedDept || 'Department'})`
           : hasRAG
-            ? `Routed to ${report.ragRouting?.authority || 'Authority'} via RAG`
+            ? `Routed to ${
+                report.ragRouting?.authority && report.ragRouting.authority.toLowerCase() !== 'unknown'
+                  ? report.ragRouting.authority
+                  : (report.assignedDept ? `${report.assignedDept} Department` : 'Local Municipal Authority')
+              } via RAG`
             : 'Awaiting department assignment',
       done: hasAssigned,
       active: stage === 'ASSIGNED' && !hasInProgress,
@@ -1911,11 +1930,13 @@ function ReportCardItem({
                     fontWeight: 700,
                   }}
                 >
-                  ✓ {rag.department_type}
+                  ✓ {rag.department_type && rag.department_type.toUpperCase() !== 'UNKNOWN' ? rag.department_type : (report.assignedDept || 'LSGD')}
                 </span>
               </div>
               <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0D2B55' }}>
-                {rag.authority}
+                {rag.authority && rag.authority.toLowerCase() !== 'unknown'
+                  ? rag.authority
+                  : 'Local Self Government Department (LSGD)'}
               </div>
               <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: 4 }}>
                 Governing Law: <strong>{rag.citations[0]?.source_doc || 'Kerala Municipality Act'}</strong>

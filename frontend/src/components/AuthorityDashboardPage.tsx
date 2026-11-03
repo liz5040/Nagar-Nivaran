@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { OfficerUser } from '../types/officer';
 import { formatImageSrc, type ReportSchema, type WorkOrder, type ConflictReason } from '../types/report';
-import { getAllReports } from '../lib/offlineQueue';
+import { getAllReports, saveReport } from '../lib/offlineQueue';
+import { fetchAllReports, type BackendReport } from '../lib/apiService';
 import {
   getAllWorkOrders,
   getAllConflicts,
@@ -780,17 +781,35 @@ function ActionModal({
     setCvVerifying(true);
     setCvResult(null);
     try {
-      // Convert base64 strings to Blobs for multipart upload
-      function b64toBlob(b64: string, mime = 'image/jpeg'): Blob {
-        const arr = b64.split(',');
-        const bstr = atob(arr[arr.length - 1].trim());
+      // Convert a base64 data-URI, raw base64 string, or a URL into a Blob.
+      // imageBase64 from the backend is actually an image_url (http://...), so we
+      // must fetch it rather than trying to atob() it — which would throw DOMException.
+      async function toBlob(src: string, mime = 'image/jpeg'): Promise<Blob> {
+        const trimmed = src.trim();
+        // Absolute HTTP/HTTPS URL → fetch directly
+        if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+          const r = await fetch(trimmed);
+          if (!r.ok) throw new Error(`Failed to fetch image: ${trimmed}`);
+          return r.blob();
+        }
+        // Short relative path like '/uploads/foo.jpg' or '/kerala-hero.jpg'
+        // (mirrors formatImageSrc logic: starts with '/', short, has image extension)
+        if (trimmed.startsWith('/') && trimmed.length < 512 && /\.(jpe?g|png|webp|gif|svg)$/i.test(trimmed)) {
+          const r = await fetch(trimmed);
+          if (!r.ok) throw new Error(`Failed to fetch image: ${trimmed}`);
+          return r.blob();
+        }
+        // data-URI ("data:image/jpeg;base64,...") or raw base64 (e.g. "/9j/4AAQ..." JPEG magic bytes)
+        const arr = trimmed.split(',');
+        const raw = arr[arr.length - 1].trim();
+        const bstr = atob(raw);
         const bytes = new Uint8Array(bstr.length);
         for (let i = 0; i < bstr.length; i++) bytes[i] = bstr.charCodeAt(i);
         return new Blob([bytes], { type: mime });
       }
       const formData = new FormData();
-      formData.append('before_image', b64toBlob(report.imageBase64), 'before.jpg');
-      formData.append('after_image', b64toBlob(afterPhoto), 'after.jpg');
+      formData.append('before_image', await toBlob(report.imageBase64), 'before.jpg');
+      formData.append('after_image', await toBlob(afterPhoto), 'after.jpg');
 
       const res = await fetch('http://localhost:8001/verify-repair', {
         method: 'POST',
@@ -801,11 +820,14 @@ function ActionModal({
       const data = await res.json();
       setCvResult(data as ReportSchema['cvRepairVerification']);
     } catch (err) {
-      // If CV service unreachable, mark as PENDING so officer can still resolve
+      // Distinguish a genuine network failure (CV service down) from a code error
+      const isNetworkError = err instanceof TypeError && (err.message.includes('fetch') || err.message.includes('network'));
       setCvResult({
         status: 'PENDING',
         verified: false,
-        reason: 'CV service unavailable — manual verification required.',
+        reason: isNetworkError
+          ? 'CV service unavailable — manual verification required.'
+          : `Verification error: ${err instanceof Error ? err.message : String(err)}`,
       });
     } finally {
       setCvVerifying(false);
@@ -1326,10 +1348,22 @@ function InboxTab({
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          {officer.role === 'secretary' && (
+          {officer.role === 'secretary' ? (
             <>
               {['MINE', 'ALL', 'LSGD', 'PWD', 'KSEB', 'KWA'].map((d) => (
                 <FilterPill key={d} label={d} active={deptFilter === d} onClick={() => setDeptFilter(d)} />
+              ))}
+              <span style={{ width: 1, height: 20, background: '#CBD5E1', margin: '0 4px' }} />
+            </>
+          ) : (
+            <>
+              {['MINE', 'ALL'].map((d) => (
+                <FilterPill
+                  key={d}
+                  label={d === 'MINE' ? `My Dept (${officer.department})` : 'All Departments'}
+                  active={deptFilter === d}
+                  onClick={() => setDeptFilter(d)}
+                />
               ))}
               <span style={{ width: 1, height: 20, background: '#CBD5E1', margin: '0 4px' }} />
             </>
@@ -1651,14 +1685,110 @@ function AdminTab({ reports: _reports, officer }: { reports: ReportSchema[]; off
 
 // ─── Main Authority Dashboard Component ──────────────────────────────────────
 
+/** Maps a BackendReport from the API to the ReportSchema used by the UI */
+function mapBackendReport(b: BackendReport): ReportSchema {
+  return {
+    id: b.id,
+    createdAt: b.created_at,
+    issueType: b.issue_type,
+    description: b.description || '',
+    syncStatus: 'synced',
+    stage: (() => {
+      switch (b.status) {
+        case 'submitted': return 'REPORTED';
+        case 'verified': return 'AI_VERIFIED';
+        case 'needs_review': return 'REPORTED';
+        case 'conflict_review': return 'CONFLICT';
+        case 'assigned': return 'ASSIGNED';
+        case 'in_progress': return 'IN_PROGRESS';
+        case 'resolved': return 'RESOLVED';
+        case 'reopened': return 'REOPENED';
+        default: return 'REPORTED';
+      }
+    })(),
+    location: {
+      latitude: b.lat ?? 9.96518,
+      longitude: b.lng ?? 76.40959,
+      address: [b.road_name, b.district].filter(Boolean).join(', ') || undefined,
+    },
+    imageBase64: b.image_url || '',
+    cvAnalysis: b.cv_confidence != null ? {
+      detected: true,
+      issue_type: b.issue_type,
+      confidence: b.cv_confidence,
+      severity: (b.final_severity?.toUpperCase() || 'MEDIUM') as any,
+      area_percentage: b.cv_severity_score ? Math.round(b.cv_severity_score * 100) : undefined,
+    } : undefined,
+    gisJurisdiction: b.ward_id || b.district ? {
+      local_body: b.district || '',
+      district: b.district || '',
+      ward: b.ward_id || undefined,
+      road: b.road_name ? { road_name: b.road_name, agency_owner: b.road_owner || '', highway_type: '' } : undefined,
+    } as any : undefined,
+    ragRouting: b.assigned_agency ? {
+      authority: b.assigned_agency,
+      department_type: b.assigned_agency as any,
+      confidence: 'high',
+      reasoning: b.routing_reason || '',
+      needs_review: false,
+      citations: b.legal_basis ? [{ source_doc: 'Legal Basis', section_or_clause: b.legal_basis, quote: b.legal_basis }] : [],
+    } as any : undefined,
+    assignedDept: b.assigned_agency || undefined,
+    citizenPhone: b.citizen_phone || undefined,
+    audit: (b.audit_logs || []).map((a) => ({
+      timestamp: a.at,
+      officerId: a.actor_id,
+      officerName: a.actor_id,
+      department: b.assigned_agency || '',
+      action: a.action,
+      note: a.note || undefined,
+    })),
+    workOrderId: b.work_orders?.length ? b.work_orders[b.work_orders.length - 1].id : undefined,
+    resolvedAt: b.resolved_at || undefined,
+  };
+}
+
 export default function AuthorityDashboardPage({ officer, setView, onLogout }: DashProps) {
   const [currentTab, setTab] = useState<AuthorityTab>('inbox');
   const [reports, setReports] = useState<ReportSchema[]>([]);
   const [selectedReport, setSelectedReport] = useState<ReportSchema | null>(null);
   const [actionType, setActionType] = useState<string | null>(null);
+  const [backendError, setBackendError] = useState<string | null>(null);
 
-  const loadData = useCallback(() => {
-    const list = getAllReports();
+  const loadData = useCallback(async () => {
+    // 1. Always load local (officer-side) reports first for instant render
+    const localList = getAllReports();
+    const mergedMap = new Map<string, ReportSchema>();
+    for (const r of localList) mergedMap.set(r.id, r);
+
+    // 2. Fetch from backend API so citizen-submitted reports from all devices appear
+    try {
+      const backendReports = await fetchAllReports();
+      for (const b of backendReports) {
+        const mapped = mapBackendReport(b);
+        // Backend is authoritative for status; local copy may have richer UI data (e.g. CV analysis)
+        const existing = mergedMap.get(b.id);
+        if (existing) {
+          mergedMap.set(b.id, { ...mapped, ...existing, stage: mapped.stage, syncStatus: 'synced' });
+        } else {
+          mergedMap.set(b.id, mapped);
+          saveReport(mapped); // cache locally so offline works
+        }
+      }
+      setBackendError(null);
+    } catch (err: any) {
+      const msg = err?.message || '';
+      if (msg.includes('401') || msg.includes('403')) {
+        setBackendError('Not authenticated with backend – log in via the official credentials to see all reports.');
+      } else {
+        console.warn('Could not fetch reports from backend, showing local data only:', err);
+        setBackendError('Backend offline – showing locally cached reports only.');
+      }
+    }
+
+    const list = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
     setReports(list);
     if (selectedReport) {
       const fresh = list.find((r) => r.id === selectedReport.id);
@@ -1670,7 +1800,12 @@ export default function AuthorityDashboardPage({ officer, setView, onLogout }: D
     loadData();
     const onUpdate = () => loadData();
     window.addEventListener('nn:reports-updated', onUpdate);
-    return () => window.removeEventListener('nn:reports-updated', onUpdate);
+    // Poll backend every 30s to catch newly-submitted citizen reports
+    const poll = setInterval(() => loadData(), 30000);
+    return () => {
+      window.removeEventListener('nn:reports-updated', onUpdate);
+      clearInterval(poll);
+    };
   }, [loadData]);
 
   const tabs: AuthorityTab[] = officer.role === 'secretary'
@@ -1687,6 +1822,16 @@ export default function AuthorityDashboardPage({ officer, setView, onLogout }: D
         onExitToCitizen={() => setView('gateway')}
         tabs={tabs}
       >
+        {backendError && (
+          <div style={{
+            background: '#FFFBEB', border: '1.5px solid #FCD34D', borderRadius: 10,
+            padding: '10px 16px', marginBottom: 14, fontSize: '.8rem', color: '#92400E',
+            display: 'flex', alignItems: 'center', gap: 8,
+          }}>
+            <span>⚠️</span>
+            <span><strong>Warning:</strong> {backendError}</span>
+          </div>
+        )}
         {currentTab === 'inbox' && (
           <div
             style={{

@@ -192,7 +192,13 @@ def evaluate_routing_and_severity(
             gis_agency = v
             break
 
-    rag_agency = normalize_agency(rag.get("agency") or rag.get("responsible_agency") or rag.get("department"))
+    rag_agency = normalize_agency(
+        rag.get("department_type")
+        or rag.get("agency")
+        or rag.get("responsible_agency")
+        or rag.get("department")
+        or rag.get("authority")
+    )
 
     if not gis_failed and gis_agency:
         routing_reason = f"road_owner ({gis.get('road_owner')})"

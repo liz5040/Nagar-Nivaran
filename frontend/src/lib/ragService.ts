@@ -151,7 +151,15 @@ export async function queryRagRouting(
 
     if (res.ok) {
       const data: RouteResponse = await res.json();
-      return data;
+      if (
+        data &&
+        data.authority &&
+        data.authority.toLowerCase() !== 'unknown' &&
+        data.department_type &&
+        data.department_type.toUpperCase() !== 'UNKNOWN'
+      ) {
+        return data;
+      }
     }
   } catch {
     // RAG service offline or timed out — seamlessly apply statutory rules

@@ -474,7 +474,7 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
         issueType: issueType || cvResult?.issue_type || 'Pothole',
         description: finalDescription,
         createdAt: new Date().toISOString(),
-        syncStatus: 'synced',
+        syncStatus: 'queued',
         stage: cvResult?.detected ? 'AI_VERIFIED' : 'REPORTED',
         cvAnalysis: cvResult,
         gisJurisdiction: gisResult,
@@ -484,6 +484,7 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
         citizenId: citizen?.id || null,
         citizenName: citizen?.name || null,
         citizenPhone: citizen?.phone || null,
+        assignedDept: (ragResult?.department_type || (gisResult as any)?.jurisdiction || 'LSGD') as any,
       };
 
       enqueueReport(report);
@@ -642,9 +643,11 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
     <div>
       {/* ── Page Header ── */}
       <div className="page-header" style={{ marginBottom: 20 }}>
-        <h1 className="page-title">File Civic Report</h1>
-        <p className="page-sub">
-          Instant AI defect detection & jurisdiction routing
+        <h1 className="page-title" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#12365B', fontFamily: "'Outfit',sans-serif" }}>
+          File a Complaint
+        </h1>
+        <p className="page-sub" style={{ fontSize: '.82rem', color: '#70849B', marginTop: 2 }}>
+          Instant AI defect detection, ward GIS mapping, and automated authority dispatch.
         </p>
       </div>
 
@@ -655,21 +658,22 @@ export default function ReportFormPage({ setView, citizen }: ReportFormPageProps
             key={s}
             style={{
               flex: 1,
-              padding: '8px 12px',
-              borderRadius: 'var(--radius-sm)',
-              background: idx === step ? 'var(--primary)' : idx < step ? 'var(--bg-card)' : 'var(--bg-surface)',
-              color: idx === step ? '#fff' : idx < step ? 'var(--text-primary)' : 'var(--text-muted)',
-              border: `1px solid ${idx === step ? 'var(--primary)' : 'var(--border)'}`,
-              fontSize: '0.75rem',
-              fontWeight: 600,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: idx === step ? '#12365B' : idx < step ? '#FFFFFF' : '#F4F8FA',
+              color: idx === step ? '#FFFFFF' : idx < step ? '#12365B' : '#70849B',
+              border: `1px solid ${idx === step ? '#12365B' : idx < step ? '#2D817A' : '#DCE7EF'}`,
+              fontSize: '0.78rem',
+              fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
               transition: 'all 0.2s ease',
+              boxShadow: idx === step ? '0 2px 8px rgba(18,54,91,0.15)' : 'none',
             }}
           >
-            <span>{idx < step ? '✓' : idx + 1}</span>
+            <span style={{ color: idx < step ? '#2D817A' : 'inherit' }}>{idx < step ? '✓' : idx + 1}</span>
             <span>{s}</span>
           </div>
         ))}

@@ -54,8 +54,29 @@ export default function AuthorityLoginPage({ setView, onLoginSuccess }: Authorit
     }
   };
 
-  const handleQuickDemoLogin = (officer: OfficerUser) => {
+  const handleQuickDemoLogin = async (officer: OfficerUser) => {
     loginAsDemoOfficer(officer.id);
+
+    // Map department to backend demo credentials so the officer token is saved
+    const demoCredentials: Record<string, { email: string; pass: string }> = {
+      LSGD: { email: 'lsgd@nagarnivaran.gov.in', pass: 'password123' },
+      PWD: { email: 'pwd@nagarnivaran.gov.in', pass: 'password123' },
+      KSEB: { email: 'kseb@nagarnivaran.gov.in', pass: 'password123' },
+      DDMA: { email: 'ddma@nagarnivaran.gov.in', pass: 'password123' },
+    };
+    const cred = officer.role === 'secretary'
+      ? { email: 'admin@nagarnivaran.gov.in', pass: 'adminpassword' }
+      : (demoCredentials[officer.department] || { email: 'admin@nagarnivaran.gov.in', pass: 'adminpassword' });
+
+    try {
+      const resp = await officerLogin(cred.email, cred.pass);
+      if (resp?.access_token) {
+        localStorage.setItem('nagar-nivaran:officer-token', resp.access_token);
+      }
+    } catch (err) {
+      console.warn('Backend login for demo persona failed, falling back to local session:', err);
+    }
+
     onLoginSuccess(officer);
     setView('authority-dashboard');
   };
